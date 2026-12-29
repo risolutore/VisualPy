@@ -1,0 +1,8 @@
+[plugin]
+id = "visualpy.form_inspector_tools"
+name = "Form Metrics & Inspector Tools"
+version = "0.1.0"
+author = "VisualPy Core"
+description = "Official sample plugin adding quick form control statistics and event coverage audit to the Extensions menu."
+entry_point = "extension:activate"
+enabled_by_default = true

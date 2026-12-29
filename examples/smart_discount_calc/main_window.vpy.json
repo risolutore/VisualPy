@@ -1,0 +1,288 @@
+{
+  "schema_version": "1.0",
+  "name": "DiscountCalcWindow",
+  "title": "Smart Discount Calculator — VisualPy Demo",
+  "width": 600,
+  "height": 540,
+  "theme": "system",
+  "root": {
+    "id": "root",
+    "type": "Column",
+    "props": {
+      "title": ""
+    },
+    "layout": {
+      "width_mode": "fill",
+      "height_mode": "fill",
+      "fixed_width": 140,
+      "fixed_height": 36,
+      "align": "stretch",
+      "padding": 16,
+      "spacing": 12
+    },
+    "children": [
+      {
+        "id": "lbl_header",
+        "type": "Label",
+        "props": {
+          "text": "Smart Price & Discount Calculator",
+          "variant": "title",
+          "bold": true
+        },
+        "layout": {
+          "width_mode": "fill",
+          "height_mode": "auto",
+          "fixed_width": 140,
+          "fixed_height": 36,
+          "align": "stretch",
+          "padding": 0,
+          "spacing": 10
+        }
+      },
+      {
+        "id": "card_inputs",
+        "type": "Card",
+        "props": {
+          "title": "Item Details"
+        },
+        "layout": {
+          "width_mode": "fill",
+          "height_mode": "auto",
+          "fixed_width": 140,
+          "fixed_height": 36,
+          "align": "stretch",
+          "padding": 12,
+          "spacing": 10
+        },
+        "children": [
+          {
+            "id": "row_item",
+            "type": "Row",
+            "props": {},
+            "layout": {
+              "width_mode": "fill",
+              "height_mode": "auto",
+              "fixed_width": 140,
+              "fixed_height": 36,
+              "align": "stretch",
+              "padding": 0,
+              "spacing": 10
+            },
+            "children": [
+              {
+                "id": "txt_product",
+                "type": "TextBox",
+                "props": {
+                  "text": "Mechanical Keyboard",
+                  "placeholder": "Product name...",
+                  "password": false,
+                  "read_only": false
+                },
+                "layout": {
+                  "width_mode": "fill",
+                  "height_mode": "auto",
+                  "fixed_width": 140,
+                  "fixed_height": 36,
+                  "align": "stretch",
+                  "padding": 0,
+                  "spacing": 10
+                }
+              },
+              {
+                "id": "num_price",
+                "type": "NumberBox",
+                "props": {
+                  "value": 120.0,
+                  "min_value": 0.0,
+                  "max_value": 100000.0,
+                  "step": 5.0,
+                  "decimals": 2,
+                  "prefix": "€ ",
+                  "suffix": ""
+                },
+                "layout": {
+                  "width_mode": "fixed",
+                  "height_mode": "auto",
+                  "fixed_width": 150,
+                  "fixed_height": 36,
+                  "align": "stretch",
+                  "padding": 0,
+                  "spacing": 10
+                }
+              }
+            ]
+          },
+          {
+            "id": "lbl_discount",
+            "type": "Label",
+            "props": {
+              "text": "Discount: 20%",
+              "variant": "subtitle",
+              "bold": false
+            },
+            "layout": {
+              "width_mode": "fill",
+              "height_mode": "auto",
+              "fixed_width": 140,
+              "fixed_height": 36,
+              "align": "stretch",
+              "padding": 0,
+              "spacing": 10
+            }
+          },
+          {
+            "id": "sld_discount",
+            "type": "Slider",
+            "props": {
+              "value": 20,
+              "min_value": 0,
+              "max_value": 80,
+              "step": 5
+            },
+            "layout": {
+              "width_mode": "fill",
+              "height_mode": "auto",
+              "fixed_width": 140,
+              "fixed_height": 36,
+              "align": "stretch",
+              "padding": 0,
+              "spacing": 10
+            },
+            "events": {
+              "change": "on_discount_changed"
+            }
+          },
+          {
+            "id": "row_actions",
+            "type": "Row",
+            "props": {},
+            "layout": {
+              "width_mode": "fill",
+              "height_mode": "auto",
+              "fixed_width": 140,
+              "fixed_height": 36,
+              "align": "stretch",
+              "padding": 0,
+              "spacing": 10
+            },
+            "children": [
+              {
+                "id": "chk_vat",
+                "type": "CheckBox",
+                "props": {
+                  "text": "Include 22% VAT",
+                  "checked": true
+                },
+                "layout": {
+                  "width_mode": "auto",
+                  "height_mode": "auto",
+                  "fixed_width": 140,
+                  "fixed_height": 36,
+                  "align": "left",
+                  "padding": 0,
+                  "spacing": 10
+                }
+              },
+              {
+                "id": "spacer_1",
+                "type": "Spacer",
+                "props": {
+                  "size": 12
+                },
+                "layout": {
+                  "width_mode": "fill",
+                  "height_mode": "auto",
+                  "fixed_width": 140,
+                  "fixed_height": 36,
+                  "align": "stretch",
+                  "padding": 0,
+                  "spacing": 10
+                }
+              },
+              {
+                "id": "btn_clear",
+                "type": "Button",
+                "props": {
+                  "text": "Clear List",
+                  "variant": "default"
+                },
+                "layout": {
+                  "width_mode": "auto",
+                  "height_mode": "auto",
+                  "fixed_width": 140,
+                  "fixed_height": 36,
+                  "align": "right",
+                  "padding": 0,
+                  "spacing": 10
+                },
+                "events": {
+                  "click": "on_btn_clear_click"
+                }
+              },
+              {
+                "id": "btn_add",
+                "type": "Button",
+                "props": {
+                  "text": "Calculate & Add",
+                  "variant": "primary"
+                },
+                "layout": {
+                  "width_mode": "auto",
+                  "height_mode": "auto",
+                  "fixed_width": 140,
+                  "fixed_height": 36,
+                  "align": "right",
+                  "padding": 0,
+                  "spacing": 10
+                },
+                "events": {
+                  "click": "on_btn_add_click"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "lbl_result",
+        "type": "Label",
+        "props": {
+          "text": "Final Price: --",
+          "variant": "subtitle",
+          "bold": true
+        },
+        "layout": {
+          "width_mode": "fill",
+          "height_mode": "auto",
+          "fixed_width": 140,
+          "fixed_height": 36,
+          "align": "stretch",
+          "padding": 0,
+          "spacing": 10
+        }
+      },
+      {
+        "id": "tbl_history",
+        "type": "Table",
+        "props": {
+          "columns": [
+            "Product",
+            "Base Price",
+            "Discount",
+            "Final Total"
+          ],
+          "rows": []
+        },
+        "layout": {
+          "width_mode": "fill",
+          "height_mode": "fill",
+          "fixed_width": 140,
+          "fixed_height": 36,
+          "align": "stretch",
+          "padding": 0,
+          "spacing": 10
+        }
+      }
+    ]
+  }
+}

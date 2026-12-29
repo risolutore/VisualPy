@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "visualpy"
+version = "0.1.0"
+description = "Zero-boilerplate cross-platform Python GUI runtime built on PySide6"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "PySide6>=6.7.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visualpy"]

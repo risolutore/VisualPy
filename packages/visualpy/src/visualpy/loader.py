@@ -1,0 +1,392 @@
+"""Form loader, @on_event decorator, Window base class, and App runner."""
+
+from __future__ import annotations
+
+import inspect
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, TypeVar
+
+from PySide6.QtWidgets import QApplication, QMainWindow
+
+from visualpy.controls import (
+    Button,
+    Card,
+    CheckBox,
+    Column,
+    ComboBox,
+    Control,
+    DialogButtons,
+    Label,
+    ListBox,
+    NumberBox,
+    ProgressBar,
+    Row,
+    Slider,
+    Spacer,
+    Table,
+    Tabs,
+    TextBox,
+    alert,
+    ask_text,
+    confirm,
+    pick_folder,
+    pick_open_file,
+    pick_save_file,
+)
+from visualpy.project import get_runtime_base_dir
+from visualpy.schema import CONTROL_CATALOG, FormSchema, WidgetNode, is_valid_identifier
+from visualpy.theme import apply_app_theme
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def on_event(target: str) -> Callable[[F], F]:
+    """Bind a Window method to `<control_id>.<event_name>` (e.g. `@on_event('btn_ok.click')`)."""
+    if "." not in target:
+        raise ValueError(
+            f"Invalid event target '{target}'. Expected '<control_id>.<event>' (e.g. 'btn_save.click')."
+        )
+    control_id, event_name = target.split(".", 1)
+
+    def decorator(func: F) -> F:
+        bindings: list[tuple[str, str]] = getattr(func, "_vpy_events", [])
+        bindings.append((control_id.strip(), event_name.strip()))
+        func._vpy_events = bindings
+        return func
+
+    return decorator
+
+
+def build_control_tree(
+    node: WidgetNode,
+    registry: dict[str, Control] | None = None,
+) -> Control:
+    """Instantiate a live Control hierarchy from a declarative WidgetNode tree."""
+    p = node.props
+    t = node.type
+
+    if t == "Column" or t == "Tab":
+        ctrl: Control = Column(control_id=node.id)
+    elif t == "Row":
+        ctrl = Row(control_id=node.id)
+    elif t == "Card":
+        ctrl = Card(title=str(p.get("title", "Section")), control_id=node.id)
+    elif t == "Tabs":
+        ctrl = Tabs(control_id=node.id)
+    elif t == "Spacer":
+        ctrl = Spacer(size=int(p.get("size", 16)), control_id=node.id)
+    elif t == "Label":
+        ctrl = Label(
+            text=str(p.get("text", "Label")),
+            variant=str(p.get("variant", "body")),
+            bold=bool(p.get("bold", False)),
+            control_id=node.id,
+        )
+    elif t == "Button":
+        ctrl = Button(
+            text=str(p.get("text", "Button")),
+            variant=str(p.get("variant", "default")),
+            control_id=node.id,
+        )
+    elif t == "TextBox":
+        ctrl = TextBox(
+            text=str(p.get("text", "")),
+            placeholder=str(p.get("placeholder", "")),
+            password=bool(p.get("password", False)),
+            read_only=bool(p.get("read_only", False)),
+            control_id=node.id,
+        )
+    elif t == "NumberBox":
+        ctrl = NumberBox(
+            value=float(p.get("value", 0.0)),
+            min_value=float(p.get("min_value", -1_000_000.0)),
+            max_value=float(p.get("max_value", 1_000_000.0)),
+            step=float(p.get("step", 1.0)),
+            decimals=int(p.get("decimals", 2)),
+            prefix=str(p.get("prefix", "")),
+            suffix=str(p.get("suffix", "")),
+            control_id=node.id,
+        )
+    elif t == "CheckBox":
+        ctrl = CheckBox(
+            text=str(p.get("text", "Option")),
+            checked=bool(p.get("checked", False)),
+            control_id=node.id,
+        )
+    elif t == "ComboBox":
+        ctrl = ComboBox(
+            items=[str(x) for x in p.get("items", [])],
+            selected_index=int(p.get("selected_index", 0)),
+            control_id=node.id,
+        )
+    elif t == "Slider":
+        ctrl = Slider(
+            value=int(p.get("value", 0)),
+            min_value=int(p.get("min_value", 0)),
+            max_value=int(p.get("max_value", 100)),
+            step=int(p.get("step", 1)),
+            control_id=node.id,
+        )
+    elif t == "ProgressBar":
+        ctrl = ProgressBar(
+            value=int(p.get("value", 0)),
+            min_value=int(p.get("min_value", 0)),
+            max_value=int(p.get("max_value", 100)),
+            show_text=bool(p.get("show_text", True)),
+            control_id=node.id,
+        )
+    elif t == "ListBox":
+        ctrl = ListBox(
+            items=[str(x) for x in p.get("items", [])],
+            control_id=node.id,
+        )
+    elif t == "Table":
+        ctrl = Table(
+            columns=[str(x) for x in p.get("columns", ["Column 1", "Column 2"])],
+            rows=[[str(cell) for cell in r] for r in p.get("rows", [])],
+            control_id=node.id,
+        )
+    elif t == "DialogButtons":
+        ctrl = DialogButtons(
+            ok_text=str(p.get("ok_text", "OK")),
+            cancel_text=str(p.get("cancel_text", "Cancel")),
+            show_cancel=bool(p.get("show_cancel", True)),
+            control_id=node.id,
+        )
+    else:
+        raise ValueError(f"Unsupported control type '{t}' for node '{node.id}'")
+
+    ctrl.apply_base_props(p)
+    ctrl.apply_layout_props(node.layout)
+
+    if registry is not None and node.id:
+        registry[node.id] = ctrl
+
+    if isinstance(ctrl, Tabs):
+        for child_node in node.children:
+            child_ctrl = build_control_tree(child_node, registry=registry)
+            if isinstance(child_ctrl, Column):
+                tab_title = str(child_node.props.get("title", "Tab"))
+                ctrl.add_tab(tab_title, page=child_ctrl)
+    elif isinstance(ctrl, (Column, Row, Card)):
+        for child_node in node.children:
+            child_ctrl = build_control_tree(child_node, registry=registry)
+            ctrl.add(child_ctrl)
+
+    return ctrl
+
+
+def _resolve_class_base_dir(window_cls: type) -> Path:
+    """Resolve the directory of a Window subclass safely across Python, dynamic imports, and Nuitka."""
+    try:
+        return get_runtime_base_dir(inspect.getfile(window_cls))
+    except (TypeError, OSError):
+        pass
+
+    # Fallback: inspect any method defined directly on window_cls (works with dynamic module_from_spec)
+    for val in window_cls.__dict__.values():
+        fn = getattr(val, "__func__", val)
+        code = getattr(fn, "__code__", None)
+        filename = getattr(code, "co_filename", None)
+        if filename and Path(filename).exists():
+            return get_runtime_base_dir(filename)
+
+    return get_runtime_base_dir(None)
+
+
+class Window:
+    """Beginner-friendly application window powered by a .vpy.json form or pure Python."""
+
+    form: str | Path | None = None
+
+    def __init__(
+        self,
+        title: str = "VisualPy Application",
+        width: int = 560,
+        height: int = 440,
+        form_schema: FormSchema | None = None,
+    ) -> None:
+        self._qt_window = QMainWindow()
+        self._controls: dict[str, Control] = {}
+        self._base_dir = self._resolve_subclass_dir()
+        self.root = Column(control_id="root", padding=16, spacing=12)
+
+        schema = form_schema or self._load_declared_form()
+        if schema is not None:
+            self._apply_schema(schema)
+        else:
+            self._qt_window.setWindowTitle(title)
+            self._qt_window.resize(width, height)
+            self._qt_window.setCentralWidget(self.root.qt_widget)
+
+        self._bind_events(schema)
+        self.on_load()
+
+    def _resolve_subclass_dir(self) -> Path:
+        return _resolve_class_base_dir(self.__class__)
+
+    def _load_declared_form(self) -> FormSchema | None:
+        if not self.form:
+            return None
+        form_path = Path(self.form)
+        if not form_path.is_absolute():
+            form_path = self._base_dir / form_path
+        return FormSchema.load(form_path)
+
+    def _apply_schema(self, schema: FormSchema) -> None:
+        self._qt_window.setWindowTitle(schema.title)
+        self._qt_window.resize(schema.width, schema.height)
+        root_ctrl = build_control_tree(schema.root, registry=self._controls)
+        if isinstance(root_ctrl, Column):
+            self.root = root_ctrl
+        self._qt_window.setCentralWidget(root_ctrl.qt_widget)
+
+        for ctrl_id, ctrl in self._controls.items():
+            if ctrl_id != "root" and is_valid_identifier(ctrl_id):
+                setattr(self, ctrl_id, ctrl)
+
+    def _bind_events(self, schema: FormSchema | None) -> None:
+        bound_pairs: set[tuple[str, str, str]] = set()
+
+        # 1. Explicit @on_event("ctrl.event") decorators
+        for attr_name in dir(self):
+            if attr_name.startswith("_"):
+                continue
+            member = getattr(self, attr_name, None)
+            if not callable(member):
+                continue
+            for ctrl_id, evt_name in getattr(member, "_vpy_events", []):
+                ctrl = self._controls.get(ctrl_id)
+                if ctrl is not None:
+                    ctrl.on(evt_name, member)
+                    bound_pairs.add((ctrl_id, evt_name, attr_name))
+
+        # 2. Events mapped in FormSchema (.vpy.json)
+        if schema is not None:
+            for node in schema.iter_nodes():
+                ctrl = self._controls.get(node.id)
+                if ctrl is None:
+                    continue
+                for evt_name, method_name in node.events.items():
+                    if (node.id, evt_name, method_name) in bound_pairs:
+                        continue
+                    handler = getattr(self, method_name, None)
+                    if callable(handler):
+                        ctrl.on(evt_name, handler)
+                        bound_pairs.add((node.id, evt_name, method_name))
+
+        # 3. Visual Basic-style naming convention fallback: `def on_<id>_<event>(self):`
+        for ctrl_id, ctrl in self._controls.items():
+            spec = CONTROL_CATALOG.get(type(ctrl).__name__)
+            if spec is None:
+                continue
+            for evt_name in spec.events:
+                conv_name = f"on_{ctrl_id}_{evt_name}"
+                if (ctrl_id, evt_name, conv_name) in bound_pairs:
+                    continue
+                handler = getattr(self, conv_name, None)
+                if callable(handler):
+                    ctrl.on(evt_name, handler)
+                    bound_pairs.add((ctrl_id, evt_name, conv_name))
+
+    def on_load(self) -> None:
+        """Lifecycle hook called automatically once all controls and events are ready."""
+
+    # --- Window Properties & Convenience Methods ---
+
+    @property
+    def qt_window(self) -> QMainWindow:
+        return self._qt_window
+
+    @property
+    def title(self) -> str:
+        return self._qt_window.windowTitle()
+
+    @title.setter
+    def title(self, value: str) -> None:
+        self._qt_window.setWindowTitle(str(value))
+
+    def add(self, control: Control) -> Control:
+        """Add a control directly in pure-Python mode and register its ID on `self`."""
+        self.root.add(control)
+        if control.id:
+            self._controls[control.id] = control
+            if is_valid_identifier(control.id):
+                setattr(self, control.id, control)
+        return control
+
+    def asset(self, relative_path: str) -> Path:
+        """Return the absolute path to a file inside the project's `assets/` folder."""
+        return (self._base_dir / "assets" / relative_path).resolve()
+
+    def show(self) -> None:
+        self._qt_window.show()
+
+    def close(self) -> None:
+        self._qt_window.close()
+
+    def alert(self, message: str, title: str = "Information") -> None:
+        alert(message, title=title, parent=self._qt_window)
+
+    def confirm(self, question: str, title: str = "Confirm") -> bool:
+        return confirm(question, title=title, parent=self._qt_window)
+
+    def ask_text(self, prompt: str, title: str = "Input", default: str = "") -> str | None:
+        return ask_text(prompt, title=title, default=default, parent=self._qt_window)
+
+    def pick_open_file(
+        self, title: str = "Open File", file_filter: str = "All Files (*)"
+    ) -> Path | None:
+        return pick_open_file(title=title, file_filter=file_filter, parent=self._qt_window)
+
+    def pick_save_file(
+        self, title: str = "Save File", file_filter: str = "All Files (*)"
+    ) -> Path | None:
+        return pick_save_file(title=title, file_filter=file_filter, parent=self._qt_window)
+
+    def pick_folder(self, title: str = "Select Folder") -> Path | None:
+        return pick_folder(title=title, parent=self._qt_window)
+
+    @classmethod
+    def run(cls, theme: str | None = None) -> int:
+        """Launch this Window as the main desktop application in a single call."""
+        return App.run(cls, theme=theme)
+
+
+class App:
+    """Application lifecycle manager for VisualPy desktop apps."""
+
+    @staticmethod
+    def ensure_qapp(theme: str = "system") -> QApplication:
+        existing = QApplication.instance()
+        app = existing if isinstance(existing, QApplication) else QApplication(sys.argv)
+        apply_app_theme(app, mode=theme)
+        return app
+
+    @classmethod
+    def run(
+        cls,
+        window_cls_or_instance: type[Window] | Window,
+        theme: str | None = None,
+    ) -> int:
+        effective_theme = theme or "system"
+        if isinstance(window_cls_or_instance, type) and issubclass(window_cls_or_instance, Window):
+            # Peek form theme if declared and no explicit theme override was passed
+            if theme is None and window_cls_or_instance.form:
+                try:
+                    cls_dir = _resolve_class_base_dir(window_cls_or_instance)
+                    fp = Path(window_cls_or_instance.form)
+                    schema = FormSchema.load(fp if fp.is_absolute() else cls_dir / fp)
+                    effective_theme = schema.theme
+                except (OSError, ValueError, KeyError):
+                    effective_theme = "system"
+            app = cls.ensure_qapp(theme=effective_theme)
+            win = window_cls_or_instance()
+        else:
+            app = cls.ensure_qapp(theme=effective_theme)
+            win = window_cls_or_instance
+
+        win.show()
+        return int(app.exec())

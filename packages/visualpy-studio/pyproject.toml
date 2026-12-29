@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "visualpy-studio"
+version = "0.1.0"
+description = "VisualPy Studio — Visual RAD IDE for Python desktop applications"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "visualpy",
+    "PySide6>=6.7.0",
+]
+
+[project.scripts]
+visualpy-studio = "visualpy_studio.main:main"
+
+[tool.uv.sources]
+visualpy = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visualpy_studio"]

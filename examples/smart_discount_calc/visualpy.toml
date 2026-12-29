@@ -1,0 +1,13 @@
+[project]
+name = "Smart Discount Calculator"
+version = "0.1.0"
+author = "VisualPy Team"
+entry_script = "main.py"
+main_form = "main_window.vpy.json"
+window_class = "DiscountCalcWindow"
+assets_dir = "assets"
+
+[build]
+icon = ""
+windowed = true
+extra_packages = []
