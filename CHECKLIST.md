@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 83 test su 83 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 86 test su 86 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. App impacchettata e compilazione Nuitka provate su Windows. Linux e macOS non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -17,6 +17,8 @@ Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** import
 - [x] **D2. Git.** Il repository è [risolutore/VisualPy](https://github.com/risolutore/VisualPy) (pubblico). La cartella locale ora è collegata.
 - [x] **D5. Pubblicazione.** Approvata il 30/12/2026: i rami `fix/codebase-audit` e `feat/monaco-editor` vanno su GitHub, ciascuno con la propria pull request.
 - [x] **D7. Pubblicazione a fine lavoro.** Approvata il 30/12/2026: ogni lavoro completato va su GitHub con la propria pull request, senza chiedere ogni volta. L'unione resta a Vincenzo.
+- [x] **D8. Installer.** Approvato il 30/12/2026, in quest'ordine: prima l'installer per Windows, poi i test automatici e i pacchetti per Linux e macOS. Dettagli in [4.5](#45-fase-4-distribuzione).
+- [x] **D9. Firma digitale.** Deciso il 30/12/2026: niente firma, perché è a pagamento. Al suo posto, una guida spiega come installare l'app non firmata su ogni sistema.
 - [ ] **D3. Rinomina dei controlli.** Quando un controllo cambia nome, l'IDE deve aggiornare da solo il codice Python? Raccomandazione: sì, mostrando prima un'anteprima.
 - [ ] **D4. Plugin nelle app generate.** I controlli forniti dai plugin devono funzionare anche nell'eseguibile finale, o solo nell'IDE? Raccomandazione: anche nell'eseguibile.
 
@@ -103,7 +105,7 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 ### 4.1 Fase 0: fondamenta
 - [x] **P0** Repository git collegato a GitHub. Il lavoro precedente alle correzioni è in un commit separato.
 - [ ] **P0** CI su Windows, Linux e macOS con test e Ruff.
-- [ ] **P0** Compilazione Nuitka reale dell'esempio su ognuno dei tre sistemi. Non esiste compilazione incrociata: ogni sistema produce il proprio eseguibile.
+- [ ] **P0** Compilazione Nuitka reale dell'esempio su ognuno dei tre sistemi. Windows fatto il 30/12/2026: 114 secondi compreso il download del compilatore, 78 MB, senza Visual Studio. Mancano Linux e macOS. Non esiste compilazione incrociata: ogni sistema produce il proprio eseguibile.
 - [ ] **P1** Formattazione uniforme (`ruff format`): 7 file da allineare, in un commit separato.
 - [ ] **P1** Controllo dei tipi in CI.
 
@@ -115,7 +117,7 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli.
 - [x] **P1** Immagini e icona indicate in un form, e cartella `assets_dir`, devono stare dentro il progetto: aprire un progetto altrui non può più leggere file esterni o contattare percorsi di rete. Dal codice Python si può usare qualsiasi file.
 - [ ] **P1** Stesso controllo per `entry_script` e `main_form` in `visualpy.toml`.
-- [ ] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile.
+- [x] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile (Windows): usano il Python incluso.
 - [ ] **P2** Verificare i modelli predefiniti di Gemini e OpenAI.
 
 ### 4.3 Fase 2: editor moderno (dipende da D1)
@@ -151,7 +153,15 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P2** Editor dedicato per liste e tabelle: oggi un valore non può contenere virgole.
 
 ### 4.5 Fase 4: distribuzione
-- [ ] **P1** Installer dell'IDE e delle app generate; firma del codice su Windows e macOS.
+- [x] **P0** Installer dell'IDE per Windows (`installer/windows/`), costruito e provato da GitHub Actions a ogni pull request.
+- [ ] **P0** Pacchetti dell'IDE per Linux e macOS, con le rispettive istruzioni in `docs/`.
+- [ ] **P0** Prima versione pubblica nella pagina Releases di GitHub. Finché manca, il collegamento nelle guide porta a una pagina vuota.
+- [ ] **P1** Installer anche per le app generate.
+- [ ] **P1** Aggiungere pacchetti Python ai progetti dallo Studio installato. Oggi serve `visualpy-runtime\python.exe -m pip install …` e un aggiornamento li cancella.
+
+**Come è fatto l'installer per Windows.** Lo Studio non viene compilato: l'installer contiene un Python completo con Qt, Nuitka e lo Studio, e `VisualPy.exe` è un piccolo avviatore in C. Così F5 e la compilazione usano lo stesso Python, senza codice speciale. Si installa per il singolo utente, senza password di amministratore. Il compilatore C (Zig, circa 100 MB) non è incluso: Nuitka lo scarica alla prima compilazione se non trova Visual Studio.
+
+**Limiti noti:** su Windows 11 con Controllo intelligente delle app attivo, i programmi senza firma sono bloccati senza eccezioni, comprese le app generate. Nuitka è distribuito con licenza AGPL v3 e un'eccezione per i programmi compilati: chi usa VisualPy può scegliere qualsiasi licenza per le proprie app.
 - [ ] **P2** Icona dell'app su macOS.
 - [ ] **P2** Documentazione, guida per chi contribuisce, pubblicazione su PyPI.
 
@@ -175,7 +185,7 @@ uv run ruff check .
 1. Compilazione Nuitka: lenta, serve un compilatore C, e va fatta su ogni sistema operativo.
 2. Sincronia tra designer e codice Python: è il punto più delicato di un RAD.
 3. Peso di Qt negli eseguibili, da misurare con le prime build.
-4. Firma e notarizzazione su macOS, che richiedono un account Apple a pagamento.
+4. Senza firma e notarizzazione (D9) gli utenti vedono avvisi di sicurezza, soprattutto su macOS.
 
 ## Registro delle modifiche
 
@@ -188,3 +198,4 @@ uv run ruff check .
 | 30/12/2026 | Proprietà della finestra (icona, dimensioni minime, ridimensionabile, posizione iniziale); controlli `TextArea`, `Image`, `DatePicker`; etichette delle proprietà tradotte; il campo in modifica viene applicato anche con F5 e Ctrl+S; roadmap dei componenti richiesti | 73 test superati, Ruff pulito, schermate dello Studio, finestra reale provata su Windows (centratura e blocco del ridimensionamento). Non provati: Linux, macOS, eseguibile compilato |
 | 30/12/2026 | Percorsi di immagini, icona e `assets_dir` limitati alla cartella del progetto, dopo una revisione di sicurezza automatica | 81 test superati, Ruff pulito |
 | 30/12/2026 | Frecce visibili nei campi numerici dell'Ispettore | 83 test superati; il nuovo test fallisce senza la correzione |
+| 30/12/2026 | Installer per Windows, icona dell'app, guide per installare l'app non firmata, avviso del download del compilatore | 86 test superati, Ruff pulito; app impacchettata aperta, esempio eseguito e compilato su Windows senza uv, Python o compilatore nel percorso |

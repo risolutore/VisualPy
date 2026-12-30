@@ -368,3 +368,18 @@ def test_studio_scratch_relative_canvas_row_drop_and_selection_accuracy(qtbot, t
     assert studio.document.schema.find_node(b2) is None
     studio.document.undo_stack.redo()
     assert studio.document.schema.find_node(b2) is not None
+
+
+def test_compile_dialog_announces_the_first_compiler_download(qtbot, tmp_path, monkeypatch) -> None:
+    from visualpy_studio.runner import nuitka_builder
+
+    monkeypatch.setattr(nuitka_builder, "is_nuitka_available", lambda: True)
+    monkeypatch.setattr(nuitka_builder, "detect_c_compiler", lambda: None)
+    monkeypatch.setattr(nuitka_builder.platform, "system", lambda: "Windows")
+    doc = FormDocument()
+    doc.create_new_project(tmp_path, "Demo")
+    assert doc.project is not None
+    dialog = nuitka_builder.NuitkaCompileDialog(doc.project)
+    qtbot.addWidget(dialog)
+    assert t("nuitka.status.first_download") in dialog._lbl_status.text()
+    assert dialog._btn_compile.isEnabled()

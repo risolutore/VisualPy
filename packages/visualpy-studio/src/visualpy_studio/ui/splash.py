@@ -13,6 +13,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from visualpy_studio.ui.app_icon import paint_emblem
+
 
 class VisualPySplashScreen(QWidget):
     """Sleek custom-painted IDE splash screen displaying live startup progress."""
@@ -82,31 +84,7 @@ class VisualPySplashScreen(QWidget):
         painter.drawPath(path)
 
         # Vector VisualPy window-grid emblem
-        emblem_rect = QRectF(36, 46, 54, 54)
-        emblem_grad = QLinearGradient(emblem_rect.topLeft(), emblem_rect.bottomRight())
-        emblem_grad.setColorAt(0.0, QColor("#3B82F6"))
-        emblem_grad.setColorAt(1.0, QColor("#6366F1"))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(emblem_grad)
-        painter.drawRoundedRect(emblem_rect, 12, 12)
-
-        # Inner vector grid marks inside emblem
-        painter.setPen(QPen(QColor("#FFFFFF"), 2.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        inner = emblem_rect.adjusted(12, 13, -12, -13)
-        painter.drawRoundedRect(inner, 4, 4)
-        painter.drawLine(
-            int(inner.left()),
-            int(inner.top() + 9),
-            int(inner.right()),
-            int(inner.top() + 9),
-        )
-        painter.drawLine(
-            int(inner.left() + 10),
-            int(inner.top() + 9),
-            int(inner.left() + 10),
-            int(inner.bottom()),
-        )
+        paint_emblem(painter, QRectF(36, 46, 54, 54))
 
         # Title & Version pill
         title_font = QFont()

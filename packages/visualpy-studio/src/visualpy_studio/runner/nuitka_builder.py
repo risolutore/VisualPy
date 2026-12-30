@@ -186,8 +186,11 @@ class NuitkaCompileDialog(QDialog):
         has_nuitka = is_nuitka_available()
         cc = detect_c_compiler()
         if has_nuitka:
-            cc_note = f" ({cc})" if cc else ""
-            self._lbl_status.setText(f"✅ {t('nuitka.status.ok')}{cc_note}")
+            if cc is None and platform.system() == "Windows":
+                self._lbl_status.setText(f"✅ {t('nuitka.status.first_download')}")
+            else:
+                cc_note = f" ({cc})" if cc else ""
+                self._lbl_status.setText(f"✅ {t('nuitka.status.ok')}{cc_note}")
             self._btn_install.setVisible(False)
             self._btn_compile.setEnabled(True)
         else:
