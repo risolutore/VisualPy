@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from visualpy.hig import OS_HIG_PROFILES
 from visualpy.schema import CONTROL_CATALOG
 
 from visualpy_studio.ai import AIAssistantSidebarPanel
@@ -184,6 +185,29 @@ class StudioMainWindow(QMainWindow):
         self._menu_canvas_theme.addActions(
             [self._act_canvas_light, self._act_canvas_dark, self._act_canvas_system]
         )
+
+        # OS HIG Target Margins submenu
+        self._menu_hig_os = self._menu_view.addMenu("")
+        hig_group = QActionGroup(self)
+        self._hig_actions: dict[str, QAction] = {}
+        act_hig_auto = QAction("", self, checkable=True)
+        hig_group.addAction(act_hig_auto)
+        act_hig_auto.triggered.connect(lambda: self.document.update_window_meta(target_os="auto"))
+        self._menu_hig_os.addAction(act_hig_auto)
+        self._hig_actions["auto"] = act_hig_auto
+        for os_id, prof in OS_HIG_PROFILES.items():
+            act = QAction(
+                f"{prof.label} ({prof.window_margin}px / {prof.control_spacing}px)",
+                self,
+                checkable=True,
+            )
+            hig_group.addAction(act)
+            act.triggered.connect(
+                lambda _c=False, oid=os_id: self.document.update_window_meta(target_os=oid)
+            )
+            self._menu_hig_os.addAction(act)
+            self._hig_actions[os_id] = act
+        act_hig_auto.setChecked(True)
 
         self._menu_lang = self._menu_view.addMenu("")
         lang_group = QActionGroup(self)
@@ -467,6 +491,7 @@ class StudioMainWindow(QMainWindow):
         self.canvas.control_double_clicked.connect(self._on_canvas_double_click)
         self.inspector.edit_event_requested.connect(self.jump_to_or_create_event)
         self.document.schema_changed.connect(self._sync_editor_completions)
+        self.document.schema_changed.connect(self._sync_hig_menu_selection)
         self.document.project_changed.connect(self._update_window_title)
         self.document.dirty_changed.connect(lambda _d: self._update_window_title())
 
@@ -490,6 +515,8 @@ class StudioMainWindow(QMainWindow):
         self._menu_run.setTitle(t("menu.run"))
         self._menu_ide_theme.setTitle(t("menu.ide_theme"))
         self._menu_canvas_theme.setTitle(t("menu.theme_preview"))
+        self._menu_hig_os.setTitle(t("menu.hig_os"))
+        self._hig_actions["auto"].setText(t("menu.hig_auto"))
         self._menu_lang.setTitle(t("menu.language"))
 
         self._act_new.setText(t("menu.new_project"))
@@ -559,6 +586,12 @@ class StudioMainWindow(QMainWindow):
 
     def _sync_editor_completions(self) -> None:
         self.code_editor.set_control_completions(sorted(self.document.schema.all_ids()))
+
+    def _sync_hig_menu_selection(self) -> None:
+        target_os = self.document.schema.target_os
+        act = self._hig_actions.get(target_os) or self._hig_actions.get("auto")
+        if act is not None:
+            act.setChecked(True)
 
     # --- Round-trip Double Click -> Python Event Handler ---
 

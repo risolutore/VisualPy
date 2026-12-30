@@ -6,12 +6,15 @@ from visualpy.controls import (
     CheckBox,
     Column,
     ComboBox,
+    Container,
     Control,
     DialogButtons,
     Label,
     ListBox,
     NumberBox,
+    Panel,
     ProgressBar,
+    RelativeAnchorLayout,
     Row,
     Slider,
     Spacer,
@@ -25,6 +28,7 @@ from visualpy.controls import (
     pick_open_file,
     pick_save_file,
 )
+from visualpy.hig import OS_HIG_PROFILES, OSHigProfile, detect_host_os, get_hig_profile
 from visualpy.loader import App, Window, build_control_tree, on_event
 from visualpy.project import VisualPyProject
 from visualpy.schema import CONTROL_CATALOG, ControlSpec, FormSchema, LayoutProps, WidgetNode
@@ -35,12 +39,14 @@ __version__ = "0.1.0"
 
 __all__ = [
     "CONTROL_CATALOG",
+    "OS_HIG_PROFILES",
     "App",
     "Button",
     "Card",
     "CheckBox",
     "Column",
     "ComboBox",
+    "Container",
     "Control",
     "ControlSpec",
     "DialogButtons",
@@ -49,7 +55,10 @@ __all__ = [
     "LayoutProps",
     "ListBox",
     "NumberBox",
+    "OSHigProfile",
+    "Panel",
     "ProgressBar",
+    "RelativeAnchorLayout",
     "Row",
     "Slider",
     "Spacer",
@@ -64,7 +73,9 @@ __all__ = [
     "ask_text",
     "build_control_tree",
     "confirm",
+    "detect_host_os",
     "generate_stub_source",
+    "get_hig_profile",
     "on_event",
     "pick_folder",
     "pick_open_file",

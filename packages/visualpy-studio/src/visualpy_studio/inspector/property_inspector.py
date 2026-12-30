@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -20,13 +21,61 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSpinBox,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
-from visualpy.schema import CONTROL_CATALOG, WidgetNode
+from visualpy.hig import OS_HIG_PROFILES, detect_host_os
+from visualpy.schema import CONTROL_CATALOG, LayoutProps, WidgetNode
 
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.models import FormDocument
+
+
+class _AnchorCrossWidget(QWidget):
+    """Visual Studio-style interactive 4-edge anchor picker (Top/Bottom/Left/Right)."""
+
+    anchor_toggled = Signal(str, bool)
+
+    def __init__(self, lp: LayoutProps) -> None:
+        super().__init__()
+        grid = QGridLayout(self)
+        grid.setContentsMargins(2, 2, 2, 2)
+        grid.setSpacing(4)
+
+        self._btn_top = self._make_bar("▲", lp.anchor_top, "anchor_top", 38, 18)
+        self._btn_bottom = self._make_bar("▼", lp.anchor_bottom, "anchor_bottom", 38, 18)
+        self._btn_left = self._make_bar("◀", lp.anchor_left, "anchor_left", 22, 32)
+        self._btn_right = self._make_bar("▶", lp.anchor_right, "anchor_right", 22, 32)
+
+        center = QFrame()
+        center.setFixedSize(46, 32)
+        center.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.16);"
+            "border: 1.5px solid #3B82F6; border-radius: 4px;"
+        )
+
+        grid.addWidget(self._btn_top, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        grid.addWidget(self._btn_left, 1, 0, Qt.AlignmentFlag.AlignCenter)
+        grid.addWidget(center, 1, 1, Qt.AlignmentFlag.AlignCenter)
+        grid.addWidget(self._btn_right, 1, 2, Qt.AlignmentFlag.AlignCenter)
+        grid.addWidget(self._btn_bottom, 2, 1, Qt.AlignmentFlag.AlignCenter)
+
+    def _make_bar(
+        self, symbol: str, checked: bool, key: str, width: int, height: int
+    ) -> QToolButton:
+        btn = QToolButton()
+        btn.setText(symbol)
+        btn.setCheckable(True)
+        btn.setChecked(checked)
+        btn.setFixedSize(width, height)
+        btn.setStyleSheet(
+            "QToolButton { border: 1px solid #52525B; border-radius: 3px; font-size: 9px;"
+            " background: rgba(113, 113, 122, 0.15); color: #A1A1AA; }"
+            "QToolButton:checked { background: #2563EB; border-color: #60A5FA; color: #FFFFFF; }"
+        )
+        btn.toggled.connect(lambda state, k=key: self.anchor_toggled.emit(k, state))
+        return btn
 
 
 class PropertyAndEventInspector(QWidget):
@@ -166,19 +215,66 @@ class PropertyAndEventInspector(QWidget):
         )
         form.addRow(t("inspector.win_theme"), cmb_theme)
 
+        # Window Root Layout Mode (Relative with Anchors vs Column/Row Flow)
+        cmb_mode = QComboBox()
+        for mode_key in ("relative", "column", "row"):
+            cmb_mode.addItem(t(f"layout.container.{mode_key}"), mode_key)
+        cur_mode = schema.root.effective_container_mode()
+        cmb_mode.setCurrentIndex(max(0, cmb_mode.findData(cur_mode)))
+
+        def _on_root_mode_changed(_i: int) -> None:
+            new_mode = str(cmb_mode.currentData())
+            hig = self._doc.schema.hig_profile()
+            updates: dict[str, Any] = {"container_mode": new_mode}
+            if new_mode == "relative":
+                updates["padding"] = 0
+            elif self._doc.schema.root.layout.padding == 0:
+                updates["padding"] = hig.window_margin
+            self._doc.update_control_layout_batch("root", updates, "Switch Window Layout Mode")
+
+        cmb_mode.currentIndexChanged.connect(_on_root_mode_changed)
+        form.addRow(t("inspector.win_layout_mode"), cmb_mode)
+
+        # Target OS HIG Profile (controls which edge margin turns guidelines GREEN!)
+        cmb_os = QComboBox()
+        detected = OS_HIG_PROFILES[detect_host_os()].label
+        cmb_os.addItem(f"{t('menu.hig_auto')} ({detected})", "auto")
+        for os_id, prof in OS_HIG_PROFILES.items():
+            cmb_os.addItem(
+                f"{prof.label} ({prof.window_margin}px / {prof.control_spacing}px)", os_id
+            )
+        cmb_os.setCurrentIndex(max(0, cmb_os.findData(schema.target_os)))
+        cmb_os.currentIndexChanged.connect(
+            lambda _i: self._doc.update_window_meta(target_os=str(cmb_os.currentData()))
+        )
+        form.addRow(t("inspector.win_target_os"), cmb_os)
+
+        if cur_mode != "relative":
+            cmb_calign = QComboBox()
+            for ca_key in ("start", "center", "end"):
+                cmb_calign.addItem(t(f"layout.content_align.{ca_key}"), ca_key)
+            cmb_calign.setCurrentIndex(max(0, cmb_calign.findData(schema.root.layout.content_align)))
+            cmb_calign.currentIndexChanged.connect(
+                lambda _i: self._doc.update_control_layout(
+                    "root", "content_align", str(cmb_calign.currentData())
+                )
+            )
+            form.addRow(t("inspector.content_align"), cmb_calign)
+
         sp_pad = QSpinBox()
         sp_pad.setRange(0, 64)
         sp_pad.setValue(schema.root.layout.padding)
         sp_pad.valueChanged.connect(lambda v: self._doc.update_control_layout("root", "padding", v))
         form.addRow(t("inspector.padding"), sp_pad)
 
-        sp_space = QSpinBox()
-        sp_space.setRange(0, 64)
-        sp_space.setValue(schema.root.layout.spacing)
-        sp_space.valueChanged.connect(
-            lambda v: self._doc.update_control_layout("root", "spacing", v)
-        )
-        form.addRow(t("inspector.spacing"), sp_space)
+        if cur_mode != "relative":
+            sp_space = QSpinBox()
+            sp_space.setRange(0, 64)
+            sp_space.setValue(schema.root.layout.spacing)
+            sp_space.valueChanged.connect(
+                lambda v: self._doc.update_control_layout("root", "spacing", v)
+            )
+            form.addRow(t("inspector.spacing"), sp_space)
 
         self._props_layout.addWidget(box)
 
@@ -242,7 +338,13 @@ class PropertyAndEventInspector(QWidget):
 
         self._props_layout.addWidget(prop_box)
 
-        # 3. Smart Layout Section
+        # 3. Relative Positioning & Anchors Section (shown when parent is a Relative container)
+        parent_info = self._doc.schema.find_parent(node_id)
+        parent_node = parent_info[0] if parent_info else None
+        if parent_node is not None and parent_node.is_relative_container:
+            self._build_relative_anchor_section(node, parent_node)
+
+        # 4. Smart Layout Section
         lay_box = QGroupBox(t("inspector.section.layout"))
         lay_box.setProperty("vpyInspectorCard", True)
         l_form = QFormLayout(lay_box)
@@ -288,18 +390,43 @@ class PropertyAndEventInspector(QWidget):
             )
             l_form.addRow(t("inspector.fixed_h"), sp_fh)
 
-        cmb_align = QComboBox()
-        for al_key in ("stretch", "left", "center", "right"):
-            cmb_align.addItem(t(f"layout.align.{al_key}"), al_key)
-        cmb_align.setCurrentIndex(max(0, cmb_align.findData(lp.align)))
-        cmb_align.currentIndexChanged.connect(
-            lambda _i: self._doc.update_control_layout(
-                node_id, "align", str(cmb_align.currentData())
+        if parent_node is None or not parent_node.is_relative_container:
+            cmb_align = QComboBox()
+            for al_key in ("stretch", "left", "center", "right"):
+                cmb_align.addItem(t(f"layout.align.{al_key}"), al_key)
+            cmb_align.setCurrentIndex(max(0, cmb_align.findData(lp.align)))
+            cmb_align.currentIndexChanged.connect(
+                lambda _i: self._doc.update_control_layout(
+                    node_id, "align", str(cmb_align.currentData())
+                )
             )
-        )
-        l_form.addRow(t("inspector.align"), cmb_align)
+            l_form.addRow(t("inspector.align"), cmb_align)
 
-        if node.is_container:
+        if node.is_container and node.type != "Tabs":
+            cmb_cmode = QComboBox()
+            for cm_key in ("relative", "column", "row"):
+                cmb_cmode.addItem(t(f"layout.container.{cm_key}"), cm_key)
+            eff_mode = node.effective_container_mode()
+            cmb_cmode.setCurrentIndex(max(0, cmb_cmode.findData(eff_mode)))
+            cmb_cmode.currentIndexChanged.connect(
+                lambda _i: self._doc.update_control_layout(
+                    node_id, "container_mode", str(cmb_cmode.currentData())
+                )
+            )
+            l_form.addRow(t("inspector.container_mode"), cmb_cmode)
+
+            if eff_mode != "relative":
+                cmb_calign = QComboBox()
+                for ca_key in ("start", "center", "end"):
+                    cmb_calign.addItem(t(f"layout.content_align.{ca_key}"), ca_key)
+                cmb_calign.setCurrentIndex(max(0, cmb_calign.findData(lp.content_align)))
+                cmb_calign.currentIndexChanged.connect(
+                    lambda _i: self._doc.update_control_layout(
+                        node_id, "content_align", str(cmb_calign.currentData())
+                    )
+                )
+                l_form.addRow(t("inspector.content_align"), cmb_calign)
+
             sp_pad = QSpinBox()
             sp_pad.setRange(0, 64)
             sp_pad.setValue(lp.padding)
@@ -308,15 +435,201 @@ class PropertyAndEventInspector(QWidget):
             )
             l_form.addRow(t("inspector.padding"), sp_pad)
 
-            sp_spc = QSpinBox()
-            sp_spc.setRange(0, 64)
-            sp_spc.setValue(lp.spacing)
-            sp_spc.valueChanged.connect(
-                lambda v: self._doc.update_control_layout(node_id, "spacing", v)
-            )
-            l_form.addRow(t("inspector.spacing"), sp_spc)
+            if eff_mode != "relative":
+                sp_spc = QSpinBox()
+                sp_spc.setRange(0, 64)
+                sp_spc.setValue(lp.spacing)
+                sp_spc.valueChanged.connect(
+                    lambda v: self._doc.update_control_layout(node_id, "spacing", v)
+                )
+                l_form.addRow(t("inspector.spacing"), sp_spc)
 
         self._props_layout.addWidget(lay_box)
+
+    def _build_relative_anchor_section(
+        self, node: WidgetNode, parent_node: WidgetNode
+    ) -> None:
+        node_id = node.id
+        lp = node.layout
+        hig = self._doc.schema.hig_profile()
+        hig_m = hig.window_margin if parent_node.id == "root" else hig.container_margin
+
+        rel_box = QGroupBox(t("inspector.section.relative"))
+        rel_box.setProperty("vpyInspectorCard", True)
+        r_lay = QVBoxLayout(rel_box)
+        r_lay.setSpacing(8)
+
+        # Top: centered Visual Anchor Cross
+        cross_row = QHBoxLayout()
+        cross = _AnchorCrossWidget(lp)
+
+        def _on_anchor_toggle(key: str, state: bool) -> None:
+            updates: dict[str, Any] = {key: state}
+            if key in ("anchor_left", "anchor_right") and state:
+                updates["anchor_h_center"] = False
+            if key in ("anchor_top", "anchor_bottom") and state:
+                updates["anchor_v_center"] = False
+            self._doc.update_control_layout_batch(node_id, updates, f"Toggle {key}")
+
+        cross.anchor_toggled.connect(_on_anchor_toggle)
+        cross_row.addStretch(1)
+        cross_row.addWidget(cross)
+        cross_row.addStretch(1)
+        r_lay.addLayout(cross_row)
+
+        # Full-width Quick Position Presets grid (2 columns × 3 rows — never clips!)
+        presets_grid = QGridLayout()
+        presets_grid.setSpacing(4)
+        presets: list[tuple[str, dict[str, Any], int, int]] = [
+            (
+                t("layout.preset.tl"),
+                {
+                    "anchor_left": True,
+                    "anchor_right": False,
+                    "anchor_top": True,
+                    "anchor_bottom": False,
+                    "anchor_h_center": False,
+                    "anchor_v_center": False,
+                    "margin_left": hig_m,
+                    "margin_top": hig_m,
+                },
+                0,
+                0,
+            ),
+            (
+                t("layout.preset.tr"),
+                {
+                    "anchor_left": False,
+                    "anchor_right": True,
+                    "anchor_top": True,
+                    "anchor_bottom": False,
+                    "anchor_h_center": False,
+                    "anchor_v_center": False,
+                    "margin_right": hig_m,
+                    "margin_top": hig_m,
+                },
+                0,
+                1,
+            ),
+            (
+                t("layout.preset.bl"),
+                {
+                    "anchor_left": True,
+                    "anchor_right": False,
+                    "anchor_top": False,
+                    "anchor_bottom": True,
+                    "anchor_h_center": False,
+                    "anchor_v_center": False,
+                    "margin_left": hig_m,
+                    "margin_bottom": hig_m,
+                },
+                1,
+                0,
+            ),
+            (
+                t("layout.preset.br"),
+                {
+                    "anchor_left": False,
+                    "anchor_right": True,
+                    "anchor_top": False,
+                    "anchor_bottom": True,
+                    "anchor_h_center": False,
+                    "anchor_v_center": False,
+                    "margin_right": hig_m,
+                    "margin_bottom": hig_m,
+                },
+                1,
+                1,
+            ),
+            (
+                t("layout.preset.bottom_bar"),
+                {
+                    "anchor_left": True,
+                    "anchor_right": True,
+                    "anchor_top": False,
+                    "anchor_bottom": True,
+                    "anchor_h_center": False,
+                    "anchor_v_center": False,
+                    "margin_left": hig_m,
+                    "margin_right": hig_m,
+                    "margin_bottom": hig_m,
+                },
+                2,
+                0,
+            ),
+            (
+                t("layout.preset.center"),
+                {
+                    "anchor_left": False,
+                    "anchor_right": False,
+                    "anchor_top": False,
+                    "anchor_bottom": False,
+                    "anchor_h_center": True,
+                    "anchor_v_center": True,
+                    "offset_x": 0,
+                    "offset_y": 0,
+                },
+                2,
+                1,
+            ),
+        ]
+        for label, upd, r_idx, c_idx in presets:
+            btn = QPushButton(label)
+            btn.setStyleSheet("padding: 3px 6px; font-size: 11px;")
+            btn.clicked.connect(
+                lambda _c=False, u=upd, lbl=label: self._doc.update_control_layout_batch(
+                    node_id, u, f"Preset {lbl}"
+                )
+            )
+            presets_grid.addWidget(btn, r_idx, c_idx)
+        r_lay.addLayout(presets_grid)
+
+        # 4 Edge Distance SpinBoxes with green OS HIG indicator and smart anchor activation
+        m_form = QFormLayout()
+        m_form.setSpacing(6)
+        edge_specs = (
+            ("margin_left", "inspector.margin_left", "anchor_left", "anchor_right", "anchor_h_center"),
+            ("margin_right", "inspector.margin_right", "anchor_right", "anchor_left", "anchor_h_center"),
+            ("margin_top", "inspector.margin_top", "anchor_top", "anchor_bottom", "anchor_v_center"),
+            ("margin_bottom", "inspector.margin_bottom", "anchor_bottom", "anchor_top", "anchor_v_center"),
+        )
+        for key, lbl_key, own_anc, opp_anc, ctr_anc in edge_specs:
+            cur_val = int(getattr(lp, key))
+            sp = QSpinBox()
+            sp.setRange(0, 3000)
+            sp.setValue(cur_val)
+            sp.setSuffix(" px")
+            if cur_val == hig_m:
+                sp.setStyleSheet("border: 1px solid #10B981; color: #10B981; font-weight: 600;")
+                sp.setToolTip(f"HIG {hig.label}: {hig_m}px")
+
+            def _on_margin_changed(
+                v: int,
+                k: str = key,
+                oa: str = own_anc,
+                op: str = opp_anc,
+                ca: str = ctr_anc,
+            ) -> None:
+                cur_node = self._doc.schema.find_node(node_id)
+                if cur_node is None:
+                    return
+                updates: dict[str, Any] = {k: int(v)}
+                # If the edited edge isn't anchored yet, anchor it automatically so the move is immediate
+                if not getattr(cur_node.layout, oa):
+                    updates[oa] = True
+                    updates[ca] = False
+                    if getattr(cur_node.layout, op) and not (
+                        getattr(cur_node.layout, oa) and getattr(cur_node.layout, op)
+                    ):
+                        updates[op] = False
+                self._doc.update_control_layout_batch(node_id, updates, f"Set {k}")
+
+            sp.valueChanged.connect(_on_margin_changed)
+            lbl_text = f"{t(lbl_key)} ✓" if cur_val == hig_m else t(lbl_key)
+            m_form.addRow(lbl_text, sp)
+        r_lay.addLayout(m_form)
+
+        self._props_layout.addWidget(rel_box)
 
     def _create_prop_editor(self, node_id: str, ctrl_type: str, key: str, val: Any) -> QWidget:
         if key == "variant":

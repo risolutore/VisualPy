@@ -16,11 +16,13 @@ from visualpy.controls import (
     CheckBox,
     Column,
     ComboBox,
+    Container,
     Control,
     DialogButtons,
     Label,
     ListBox,
     NumberBox,
+    Panel,
     ProgressBar,
     Row,
     Slider,
@@ -67,12 +69,20 @@ def build_control_tree(
     p = node.props
     t = node.type
 
-    if t == "Column" or t == "Tab":
-        ctrl: Control = Column(control_id=node.id)
-    elif t == "Row":
-        ctrl = Row(control_id=node.id)
+    if t in ("Column", "Row", "Tab", "Panel"):
+        mode = node.effective_container_mode()
+        if mode == "relative":
+            ctrl: Control = Panel(control_id=node.id)
+        elif mode == "row":
+            ctrl = Row(control_id=node.id)
+        else:
+            ctrl = Column(control_id=node.id)
     elif t == "Card":
-        ctrl = Card(title=str(p.get("title", "Section")), control_id=node.id)
+        ctrl = Card(
+            title=str(p.get("title", "Section")),
+            layout_mode=node.effective_container_mode(),
+            control_id=node.id,
+        )
     elif t == "Tabs":
         ctrl = Tabs(control_id=node.id)
     elif t == "Spacer":
@@ -167,10 +177,10 @@ def build_control_tree(
     if isinstance(ctrl, Tabs):
         for child_node in node.children:
             child_ctrl = build_control_tree(child_node, registry=registry)
-            if isinstance(child_ctrl, Column):
+            if isinstance(child_ctrl, Container):
                 tab_title = str(child_node.props.get("title", "Tab"))
                 ctrl.add_tab(tab_title, page=child_ctrl)
-    elif isinstance(ctrl, (Column, Row, Card)):
+    elif isinstance(ctrl, Container):
         for child_node in node.children:
             child_ctrl = build_control_tree(child_node, registry=registry)
             ctrl.add(child_ctrl)
@@ -211,7 +221,7 @@ class Window:
         self._qt_window = QMainWindow()
         self._controls: dict[str, Control] = {}
         self._base_dir = self._resolve_subclass_dir()
-        self.root = Column(control_id="root", padding=16, spacing=12)
+        self.root: Container = Column(control_id="root", padding=16, spacing=12)
 
         schema = form_schema or self._load_declared_form()
         if schema is not None:
@@ -239,7 +249,7 @@ class Window:
         self._qt_window.setWindowTitle(schema.title)
         self._qt_window.resize(schema.width, schema.height)
         root_ctrl = build_control_tree(schema.root, registry=self._controls)
-        if isinstance(root_ctrl, Column):
+        if isinstance(root_ctrl, Container):
             self.root = root_ctrl
         self._qt_window.setCentralWidget(root_ctrl.qt_widget)
 
