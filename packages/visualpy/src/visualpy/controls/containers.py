@@ -422,6 +422,14 @@ class Spacer(Control):
         super().__init__(widget, control_id=control_id)
         self._size = size
 
+    def apply_layout_props(self, layout: LayoutProps) -> None:
+        # The base class resets minimum sizes, which would silently drop `size`.
+        super().apply_layout_props(layout)
+        if layout.width_mode != "fixed":
+            self._widget.setMinimumWidth(self._size)
+        if layout.height_mode != "fixed":
+            self._widget.setMinimumHeight(self._size)
+
     @property
     def size(self) -> int:
         return self._size

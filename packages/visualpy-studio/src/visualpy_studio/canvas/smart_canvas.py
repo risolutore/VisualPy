@@ -572,7 +572,7 @@ class SmartDesignCanvas(QScrollArea):
 
         self.document.schema_changed.connect(self.schedule_rebuild)
         self.document.selection_changed.connect(lambda _id: self._schedule_overlay_sync())
-        i18n.language_changed.connect(lambda _lang: self.schedule_rebuild())
+        i18n.language_changed.connect(self.schedule_rebuild)
 
         self.rebuild_canvas()
 
@@ -624,7 +624,9 @@ class SmartDesignCanvas(QScrollArea):
         self._live_controls.clear()
         self._widget_to_id.clear()
 
-        root_ctrl = build_control_tree(schema.root, registry=self._live_controls)
+        root_ctrl = build_control_tree(
+            schema.root, registry=self._live_controls, placeholder_unknown=True
+        )
 
         # Design-time empty placeholders so empty Row/Column/Card/Panel are always visible & droppable
         if not schema.root.children:

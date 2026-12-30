@@ -29,7 +29,13 @@ from visualpy.controls import (
     pick_save_file,
 )
 from visualpy.hig import OS_HIG_PROFILES, OSHigProfile, detect_host_os, get_hig_profile
-from visualpy.loader import App, Window, build_control_tree, on_event
+from visualpy.loader import (
+    App,
+    Window,
+    build_control_tree,
+    on_event,
+    register_control_builder,
+)
 from visualpy.project import VisualPyProject
 from visualpy.schema import CONTROL_CATALOG, ControlSpec, FormSchema, LayoutProps, WidgetNode
 from visualpy.stubgen import generate_stub_source, write_stub_for_script
@@ -80,5 +86,6 @@ __all__ = [
     "pick_folder",
     "pick_open_file",
     "pick_save_file",
+    "register_control_builder",
     "write_stub_for_script",
 ]

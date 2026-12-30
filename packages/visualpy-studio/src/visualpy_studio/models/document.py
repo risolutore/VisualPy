@@ -8,6 +8,8 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
+from visualpy.fileio import atomic_write_text
+from visualpy.loader import is_reserved_control_id
 from visualpy.project import VisualPyProject
 from visualpy.schema import FormSchema, WidgetNode, is_valid_identifier
 from visualpy.stubgen import write_stub_for_script
@@ -164,6 +166,8 @@ class FormDocument(QObject):
             window_class=class_name,
             project_dir=proj_dir,
         )
+        if proj.manifest_path.exists() or proj.entry_script_path.exists():
+            raise FileExistsError(str(proj_dir))
         proj.save()
 
         schema = FormSchema(name=class_name, title=proj.name, width=640, height=480)
@@ -193,7 +197,7 @@ class FormDocument(QObject):
         schema.save(proj.main_form_path)
 
         code = DEFAULT_CODE_TEMPLATE.format(class_name=class_name, form_file=form_file)
-        proj.entry_script_path.write_text(code, encoding="utf-8")
+        atomic_write_text(proj.entry_script_path, code)
         write_stub_for_script(proj.entry_script_path, schema, class_name=class_name)
 
         self.project = proj
@@ -234,7 +238,7 @@ class FormDocument(QObject):
         self.project.window_class = self.schema.name
         self.project.save()
         self.schema.save(self.project.main_form_path)
-        self.project.entry_script_path.write_text(code_text, encoding="utf-8")
+        atomic_write_text(self.project.entry_script_path, code_text)
         write_stub_for_script(
             self.project.entry_script_path,
             self.schema,
@@ -283,6 +287,11 @@ class FormDocument(QObject):
             return
 
         parent, idx = parent_info
+
+        # Only pages can sit next to a page: anything else would be dropped by the runtime
+        if parent.type == "Tabs" and new_node.type != "Tab":
+            target.children.append(new_node)
+            return
 
         if zone == "before":
             parent.children.insert(idx, new_node)
@@ -542,6 +551,8 @@ class FormDocument(QObject):
             return False
         if not is_valid_identifier(candidate) or candidate in self.schema.all_ids():
             return False
+        if is_reserved_control_id(candidate):
+            return False
         draft = self.schema.clone()
         node = draft.find_node(old_id)
         if node is None:
@@ -567,19 +578,17 @@ class FormDocument(QObject):
         self._commit(f"Layout {node_id}.{key}", draft, select_id=node_id)
 
     def bind_event(self, node_id: str, event_name: str, handler_name: str) -> None:
-        node = self.schema.find_node(node_id)
-        if node is None:
-            return
+        """Bind (or unbind, with an empty name) a handler as a regular undoable change."""
         clean = handler_name.strip()
+        draft = self.schema.clone()
+        node = draft.find_node(node_id)
+        if node is None or node.events.get(event_name, "") == clean:
+            return
         if clean:
-            if node.events.get(event_name) == clean:
-                return
             node.events[event_name] = clean
         else:
-            if event_name not in node.events:
-                return
-            node.events.pop(event_name, None)
-        self._set_dirty(True)
+            node.events.pop(event_name)
+        self._commit(f"Event {node_id}.{event_name}", draft, select_id=node_id)
         self.events_changed.emit(node_id)
 
     def update_window_meta(

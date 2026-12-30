@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import sys
 from pathlib import Path
 
@@ -19,6 +20,24 @@ from PySide6.QtWidgets import (
 from visualpy_studio.i18n import i18n, t
 
 
+def python_process_environment() -> QProcessEnvironment:
+    """Environment for child Python processes: unbuffered and UTF-8 also on Windows pipes."""
+    env = QProcessEnvironment.systemEnvironment()
+    env.insert("PYTHONUNBUFFERED", "1")
+    env.insert("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+class Utf8StreamDecoder:
+    """Decodes chunked output without breaking characters split between two chunks."""
+
+    def __init__(self) -> None:
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    def feed(self, data: bytes) -> str:
+        return self._decoder.decode(data)
+
+
 class ProjectRunner(QObject):
     """Executes the user's VisualPy script in an isolated Python subprocess."""
 
@@ -33,6 +52,8 @@ class ProjectRunner(QObject):
         self._proc.readyReadStandardOutput.connect(self._on_ready_read)
         self._proc.started.connect(self.started)
         self._proc.finished.connect(lambda code, _status: self.finished.emit(int(code)))
+        self._proc.errorOccurred.connect(self._on_error)
+        self._decoder = Utf8StreamDecoder()
 
     @property
     def is_running(self) -> bool:
@@ -43,9 +64,8 @@ class ProjectRunner(QObject):
             self.stop()
         cwd = working_dir or script_path.parent
         self._proc.setWorkingDirectory(str(cwd))
-        env = QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONUNBUFFERED", "1")
-        self._proc.setProcessEnvironment(env)
+        self._proc.setProcessEnvironment(python_process_environment())
+        self._decoder = Utf8StreamDecoder()
         self._proc.start(sys.executable, ["-u", str(script_path)])
 
     def stop(self) -> None:
@@ -56,8 +76,14 @@ class ProjectRunner(QObject):
             self._proc.kill()
             self._proc.waitForFinished(1000)
 
+    def _on_error(self, error: QProcess.ProcessError) -> None:
+        # Qt never emits `finished` when the program could not be started at all
+        if error == QProcess.ProcessError.FailedToStart:
+            self.output_received.emit(f"{self._proc.errorString()}\n")
+            self.finished.emit(-1)
+
     def _on_ready_read(self) -> None:
-        raw = bytes(self._proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        raw = self._decoder.feed(bytes(self._proc.readAllStandardOutput()))
         if raw:
             self.output_received.emit(raw)
 
@@ -93,7 +119,7 @@ class OutputConsolePanel(QWidget):
         layout.addLayout(header)
         layout.addWidget(self._log, 1)
 
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
     def retranslate_ui(self) -> None:

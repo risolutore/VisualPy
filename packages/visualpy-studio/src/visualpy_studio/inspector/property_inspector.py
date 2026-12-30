@@ -6,6 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -132,7 +133,7 @@ class PropertyAndEventInspector(QWidget):
         self._doc.selection_changed.connect(lambda _id: self.schedule_refresh())
         self._doc.schema_changed.connect(self.schedule_refresh)
         self._doc.events_changed.connect(lambda _id: self.schedule_refresh())
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
 
         self.retranslate_ui()
 
@@ -170,6 +171,10 @@ class PropertyAndEventInspector(QWidget):
             self._props_layout.addStretch(1)
             self._build_events_inspector(node)
             self._events_layout.addStretch(1)
+            # Every commit rebuilds this panel: committing on each keystroke would destroy the
+            # field while the user is still typing the number.
+            for spin in self._props_container.findChildren(QAbstractSpinBox):
+                spin.setKeyboardTracking(False)
         finally:
             self._building = False
 
@@ -292,12 +297,13 @@ class PropertyAndEventInspector(QWidget):
             if candidate != node_id:
                 ok = self._doc.rename_control(node_id, candidate)
                 if not ok:
+                    # Reset first: the dialog steals focus and re-emits editingFinished
+                    ed_id.setText(node_id)
                     QMessageBox.warning(
                         self,
                         t("inspector.title"),
                         t("inspector.invalid_id", name=candidate),
                     )
-                    ed_id.setText(node_id)
 
         ed_id.editingFinished.connect(_apply_rename)
         id_form.addRow(t("inspector.ctrl_id"), ed_id)
@@ -681,6 +687,23 @@ class PropertyAndEventInspector(QWidget):
                 )
             )
             return ed_list
+
+        if isinstance(val, list) and key == "rows":
+            ed_rows = QLineEdit("; ".join(", ".join(str(c) for c in row) for row in val))
+            ed_rows.setObjectName("prop_rows")
+            ed_rows.setPlaceholderText("A1, B1; A2, B2")
+            ed_rows.editingFinished.connect(
+                lambda: self._doc.update_control_prop(
+                    node_id,
+                    key,
+                    [
+                        [cell.strip() for cell in row.split(",")]
+                        for row in ed_rows.text().split(";")
+                        if row.strip()
+                    ],
+                )
+            )
+            return ed_rows
 
         ed = QLineEdit(str(val))
         ed.editingFinished.connect(lambda: self._doc.update_control_prop(node_id, key, ed.text()))

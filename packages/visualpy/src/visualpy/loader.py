@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import sys
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -43,6 +44,23 @@ from visualpy.theme import apply_app_theme
 
 F = TypeVar("F", bound=Callable[..., Any])
 
+ControlBuilder = Callable[[WidgetNode], Control]
+_CUSTOM_BUILDERS: dict[str, ControlBuilder] = {}
+
+
+def register_control_builder(type_name: str, builder: ControlBuilder) -> None:
+    """Register the factory of a custom control type (used by plugins and by applications)."""
+    _CUSTOM_BUILDERS[type_name] = builder
+
+
+def unregister_control_builder(type_name: str) -> None:
+    _CUSTOM_BUILDERS.pop(type_name, None)
+
+
+def is_reserved_control_id(name: str) -> bool:
+    """Return True if a control with this id would hide a Window member (title, show, close...)."""
+    return name == "root" or hasattr(Window, name)
+
 
 def on_event(target: str) -> Callable[[F], F]:
     """Bind a Window method to `<control_id>.<event_name>` (e.g. `@on_event('btn_ok.click')`)."""
@@ -64,15 +82,23 @@ def on_event(target: str) -> Callable[[F], F]:
 def build_control_tree(
     node: WidgetNode,
     registry: dict[str, Control] | None = None,
+    *,
+    placeholder_unknown: bool = False,
 ) -> Control:
-    """Instantiate a live Control hierarchy from a declarative WidgetNode tree."""
+    """Instantiate a live Control hierarchy from a declarative WidgetNode tree.
+
+    With `placeholder_unknown` (design time) unsupported types become a visible label
+    instead of raising, so one missing plugin cannot blank the whole canvas.
+    """
     p = node.props
     t = node.type
 
-    if t in ("Column", "Row", "Tab", "Panel"):
+    if t in _CUSTOM_BUILDERS:
+        ctrl: Control = _CUSTOM_BUILDERS[t](node)
+    elif t in ("Column", "Row", "Tab", "Panel"):
         mode = node.effective_container_mode()
         if mode == "relative":
-            ctrl: Control = Panel(control_id=node.id)
+            ctrl = Panel(control_id=node.id)
         elif mode == "row":
             ctrl = Row(control_id=node.id)
         else:
@@ -165,6 +191,8 @@ def build_control_tree(
             show_cancel=bool(p.get("show_cancel", True)),
             control_id=node.id,
         )
+    elif placeholder_unknown:
+        ctrl = Label(text=f"⚠ {t}", control_id=node.id)
     else:
         raise ValueError(f"Unsupported control type '{t}' for node '{node.id}'")
 
@@ -176,13 +204,17 @@ def build_control_tree(
 
     if isinstance(ctrl, Tabs):
         for child_node in node.children:
-            child_ctrl = build_control_tree(child_node, registry=registry)
+            child_ctrl = build_control_tree(
+                child_node, registry=registry, placeholder_unknown=placeholder_unknown
+            )
             if isinstance(child_ctrl, Container):
                 tab_title = str(child_node.props.get("title", "Tab"))
                 ctrl.add_tab(tab_title, page=child_ctrl)
     elif isinstance(ctrl, Container):
         for child_node in node.children:
-            child_ctrl = build_control_tree(child_node, registry=registry)
+            child_ctrl = build_control_tree(
+                child_node, registry=registry, placeholder_unknown=placeholder_unknown
+            )
             ctrl.add(child_ctrl)
 
     return ctrl
@@ -254,52 +286,75 @@ class Window:
         self._qt_window.setCentralWidget(root_ctrl.qt_widget)
 
         for ctrl_id, ctrl in self._controls.items():
-            if ctrl_id != "root" and is_valid_identifier(ctrl_id):
-                setattr(self, ctrl_id, ctrl)
+            self._expose_control(ctrl_id, ctrl)
+
+    def _decorated_handlers(self) -> list[tuple[str, str, str]]:
+        """Collect (control_id, event, method_name) without triggering user-defined properties."""
+        found: list[tuple[str, str, str]] = []
+        for attr_name in dir(type(self)):
+            static = inspect.getattr_static(type(self), attr_name, None)
+            func = getattr(static, "__func__", static)  # unwrap staticmethod / classmethod
+            for ctrl_id, evt_name in getattr(func, "_vpy_events", ()):
+                found.append((ctrl_id, evt_name, attr_name))
+        return found
 
     def _bind_events(self, schema: FormSchema | None) -> None:
-        bound_pairs: set[tuple[str, str, str]] = set()
+        for ctrl_id, ctrl in self._controls.items():
+            node = schema.find_node(ctrl_id) if schema is not None else None
+            self._bind_control_events(ctrl_id, ctrl, node.events if node else {})
+
+        if schema is not None:
+            for ctrl_id, evt_name, attr_name in self._decorated_handlers():
+                if ctrl_id not in self._controls:
+                    warnings.warn(
+                        f"{type(self).__name__}.{attr_name}: @on_event('{ctrl_id}.{evt_name}') "
+                        f"refers to a control that does not exist in the form.",
+                        stacklevel=3,
+                    )
+
+    def _bind_control_events(
+        self, ctrl_id: str, ctrl: Control, form_events: dict[str, str]
+    ) -> None:
+        spec = CONTROL_CATALOG.get(type(ctrl).__name__)
+        known_events = spec.events if spec else ()
+        bound: set[tuple[str, str]] = set()
+
+        def bind(evt_name: str, method_name: str) -> None:
+            handler = getattr(self, method_name, None)
+            if (evt_name, method_name) not in bound and callable(handler):
+                ctrl.on(evt_name, handler)
+                bound.add((evt_name, method_name))
 
         # 1. Explicit @on_event("ctrl.event") decorators
-        for attr_name in dir(self):
-            if attr_name.startswith("_"):
+        for target_id, evt_name, method_name in self._decorated_handlers():
+            if target_id != ctrl_id:
                 continue
-            member = getattr(self, attr_name, None)
-            if not callable(member):
-                continue
-            for ctrl_id, evt_name in getattr(member, "_vpy_events", []):
-                ctrl = self._controls.get(ctrl_id)
-                if ctrl is not None:
-                    ctrl.on(evt_name, member)
-                    bound_pairs.add((ctrl_id, evt_name, attr_name))
-
+            if spec is not None and evt_name not in known_events:
+                warnings.warn(
+                    f"{type(self).__name__}.{method_name}: '{ctrl_id}' has no event '{evt_name}'. "
+                    f"Available: {', '.join(known_events) or 'none'}.",
+                    stacklevel=4,
+                )
+            bind(evt_name, method_name)
         # 2. Events mapped in FormSchema (.vpy.json)
-        if schema is not None:
-            for node in schema.iter_nodes():
-                ctrl = self._controls.get(node.id)
-                if ctrl is None:
-                    continue
-                for evt_name, method_name in node.events.items():
-                    if (node.id, evt_name, method_name) in bound_pairs:
-                        continue
-                    handler = getattr(self, method_name, None)
-                    if callable(handler):
-                        ctrl.on(evt_name, handler)
-                        bound_pairs.add((node.id, evt_name, method_name))
-
+        for evt_name, method_name in form_events.items():
+            bind(evt_name, method_name)
         # 3. Visual Basic-style naming convention fallback: `def on_<id>_<event>(self):`
-        for ctrl_id, ctrl in self._controls.items():
-            spec = CONTROL_CATALOG.get(type(ctrl).__name__)
-            if spec is None:
-                continue
-            for evt_name in spec.events:
-                conv_name = f"on_{ctrl_id}_{evt_name}"
-                if (ctrl_id, evt_name, conv_name) in bound_pairs:
-                    continue
-                handler = getattr(self, conv_name, None)
-                if callable(handler):
-                    ctrl.on(evt_name, handler)
-                    bound_pairs.add((ctrl_id, evt_name, conv_name))
+        for evt_name in known_events:
+            bind(evt_name, f"on_{ctrl_id}_{evt_name}")
+
+    def _expose_control(self, ctrl_id: str, ctrl: Control) -> None:
+        """Publish a control as `self.<id>` unless that would break the Window API."""
+        if ctrl_id == "root" or not is_valid_identifier(ctrl_id):
+            return
+        if is_reserved_control_id(ctrl_id):
+            warnings.warn(
+                f"Control id '{ctrl_id}' is reserved by Window and is not available as "
+                f"self.{ctrl_id}. Rename the control.",
+                stacklevel=4,
+            )
+            return
+        setattr(self, ctrl_id, ctrl)
 
     def on_load(self) -> None:
         """Lifecycle hook called automatically once all controls and events are ready."""
@@ -319,12 +374,19 @@ class Window:
         self._qt_window.setWindowTitle(str(value))
 
     def add(self, control: Control) -> Control:
-        """Add a control directly in pure-Python mode and register its ID on `self`."""
+        """Add a control in pure-Python mode, exposing and binding it and all its children."""
         self.root.add(control)
-        if control.id:
-            self._controls[control.id] = control
-            if is_valid_identifier(control.id):
-                setattr(self, control.id, control)
+        pending = [control]
+        while pending:
+            current = pending.pop()
+            if isinstance(current, Container):
+                pending.extend(current.children_controls)
+            elif isinstance(current, Tabs):
+                pending.extend(current.pages)
+            if current.id:
+                self._controls[current.id] = current
+                self._expose_control(current.id, current)
+                self._bind_control_events(current.id, current, {})
         return control
 
     def asset(self, relative_path: str) -> Path:

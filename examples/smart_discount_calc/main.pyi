@@ -15,7 +15,6 @@ from visualpy import (
     Window,
 )
 
-
 class DiscountCalcWindow(Window):
     form: str
     lbl_header: Label

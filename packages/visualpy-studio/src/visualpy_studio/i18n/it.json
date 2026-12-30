@@ -151,5 +151,13 @@
   "nuitka.btn.compile": "Avvia Compilazione Nativa",
   "nuitka.btn.close": "Chiudi",
   "nuitka.done.ok": "Compilazione nativa completata con successo! Output in: {path}",
-  "nuitka.done.err": "Compilazione terminata con codice {code}. Controlla il log qui sopra."
+  "nuitka.done.err": "Compilazione terminata con codice {code}. Controlla il log qui sopra.",
+  "status.invalid_code": "Impossibile creare l'evento: correggi prima il codice Python (riga {line}: {error}).",
+  "dialog.unsaved.title": "Modifiche non salvate",
+  "dialog.unsaved.text": "Il progetto contiene modifiche non salvate. Vuoi salvarle prima di continuare?",
+  "dialog.error.title": "Operazione non riuscita",
+  "dialog.error.open": "Impossibile aprire il progetto:\n{path}\n\n{error}",
+  "dialog.error.save": "Impossibile salvare il progetto:\n{error}",
+  "dialog.error.exists": "Questa cartella contiene già un progetto e non è stata modificata:\n{path}",
+  "nuitka.confirm_abort": "Un processo è ancora in esecuzione. Vuoi interromperlo e chiudere?"
 }

@@ -49,7 +49,7 @@ class PluginsSidebarPanel(QWidget):
         root.addWidget(self._scroll, 1)
 
         self._manager.plugins_changed.connect(self.refresh)
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
     def retranslate_ui(self) -> None:

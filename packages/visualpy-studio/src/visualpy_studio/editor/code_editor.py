@@ -194,10 +194,14 @@ class PythonCodeEditor(QPlainTextEdit):
             event.ignore()
             return
 
-        if event.key() == Qt.Key.Key_Tab and not (
-            event.modifiers() & Qt.KeyboardModifier.ShiftModifier
-        ):
-            self.insertPlainText("    ")
+        if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            dedent = event.key() == Qt.Key.Key_Backtab or bool(
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            if dedent or self.textCursor().hasSelection():
+                self._shift_selected_lines(dedent=dedent)
+            else:
+                self.insertPlainText("    ")
             return
 
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -228,6 +232,34 @@ class PythonCodeEditor(QPlainTextEdit):
                 popup.hide()
         else:
             popup.hide()
+
+    def replace_code(self, code: str) -> None:
+        """Replace the whole text as one undoable edit (setPlainText would erase the history)."""
+        cursor = QTextCursor(self.document())
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.insertText(code)
+
+    def _shift_selected_lines(self, *, dedent: bool) -> None:
+        cursor = self.textCursor()
+        doc = self.document()
+        first = doc.findBlock(cursor.selectionStart()).blockNumber()
+        end_block = doc.findBlock(cursor.selectionEnd())
+        last = end_block.blockNumber()
+        if last > first and cursor.selectionEnd() == end_block.position():
+            last -= 1  # The selection stops before the first character of the last line
+        edit = QTextCursor(doc)
+        edit.beginEditBlock()
+        for number in range(first, last + 1):
+            block = doc.findBlockByNumber(number)
+            edit.setPosition(block.position())
+            if dedent:
+                text = block.text()
+                count = 1 if text.startswith("\t") else min(4, len(text) - len(text.lstrip(" ")))
+                for _ in range(count):
+                    edit.deleteChar()
+            elif block.text().strip():
+                edit.insertText("    ")
+        edit.endEditBlock()
 
     def goto_line(self, line_1based: int) -> None:
         """Jump cursor to `line_1based`, selecting `pass` if on that line."""
