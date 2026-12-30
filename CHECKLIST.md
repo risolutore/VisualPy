@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 52 test su 52 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 54 test su 54 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -49,6 +49,7 @@ I comportamenti principali sono coperti da `tests/test_regressions.py`; non ogni
 - [x] Un controllo trascinato accanto a una scheda finisce dentro la scheda invece di sparire.
 - [x] Tab e Shift+Tab indentano e deindentano la selezione; prima Tab la cancellava.
 - [x] I colori del form sul canvas non dipendono più dal tema dello Studio: con lo Studio scuro le etichette erano illeggibili e l'anteprima scura non aveva effetto sui controlli.
+- [x] I campi dell'Ispettore si restringono con il pannello invece di essere tagliati (segnalato da Vincenzo). Il valore completo dei menu a tendina è nel suggerimento al passaggio del mouse.
 
 ### Esecuzione, compilazione, plugin, AI
 - [x] Accenti e simboli sono corretti nella console anche su Windows.
@@ -134,7 +135,6 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 
 ### 4.6 Rifiniture
 - [ ] **P2** `--theme light` non seleziona la voce corrispondente nel menu.
-- [ ] **P2** L'inspector può richiedere lo scorrimento orizzontale con etichette lunghe.
 - [ ] **P2** L'inspector viene ricostruito a ogni modifica: aggiornare solo i campi cambiati.
 - [ ] **P2** `ListBox` emette `select` anche quando si sostituiscono gli elementi da codice.
 
@@ -162,3 +162,4 @@ uv run ruff check .
 | 30/12/2026 | Analisi del codice, correzioni della sezione 2, 28 nuovi casi di test, valutazione dell'editor, creazione di questo documento | 42 test superati, Ruff pulito, Studio ed esempio avviati senza schermo su Windows |
 | 30/12/2026 | Colori del form sul canvas indipendenti dal tema dello Studio | 44 test superati, schermate confrontate con Studio chiaro e scuro |
 | 30/12/2026 | Collegamento a GitHub, prototipo di Monaco con ritorno automatico all'editor classico, opzione `--editor` | 50 test superati, Ruff pulito, misure e schermata prese dallo Studio reale su Windows |
+| 30/12/2026 | Campi dell'Ispettore adattabili alla larghezza; Monaco portato su `main` (la PR 2 era stata unita al ramo delle correzioni) | 54 test superati; il nuovo test fallisce senza la correzione |
