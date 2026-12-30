@@ -1,0 +1,183 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.14.0"
+  # System libraries that Qt expects and that a desktop Linux normally has
+  QT_LIBRARIES: >-
+    libegl1 libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1
+    libxcb-shape0 libxcb-xinerama0 libnss3 libasound2t64 libxcomposite1 libxdamage1 libxrandr2
+    libxtst6 libxkbfile1 fonts-dejavu-core
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy $QT_LIBRARIES
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest
+
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-2025, script: windows }
+          - { name: linux-x86_64, os: ubuntu-24.04, script: linux }
+          - { name: macos-arm64, os: macos-15, script: macos }
+          - { name: macos-x86_64, os: macos-15-intel, script: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy $QT_LIBRARIES
+      - run: uv sync --locked --group installer
+      - run: uv run --no-sync python installer/${{ matrix.script }}/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: visualpy-${{ matrix.name }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+  # Separate machines that have neither uv nor the build files, like a user's computer
+  install-windows:
+    name: Install (windows-x64)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: visualpy-windows-x64
+          path: dist
+      - name: Install
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log'
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\VisualPy"
+          if (-not (Test-Path "$app\VisualPy.exe")) { throw "VisualPy.exe is not in $app" }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\VisualPy Studio.lnk"
+          if (-not (Test-Path $menu)) { throw 'The Start menu shortcut is missing' }
+          "APP=$app" >> $env:GITHUB_ENV
+      - name: Open the Studio and run a project
+        run: python installer/smoke_test.py studio "$env:APP\VisualPy.exe" studio.png
+      # --zig is what Nuitka downloads by itself on a computer without Visual Studio
+      - name: Compile a project and start the result
+        run: python installer/smoke_test.py compile "$env:APP\visualpy-runtime\python.exe" --zig
+      - name: Studio log
+        if: failure()
+        run: Get-Content "$env:LOCALAPPDATA\VisualPy\logs\studio.log" -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot-windows
+          path: studio.png
+      - name: Install again over the existing version, then uninstall
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "Update failed: $($p.ExitCode)" }
+          $p = Start-Process "$env:APP\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          Start-Sleep 5
+          if (Test-Path $env:APP) { Get-ChildItem $env:APP -Recurse | Select-Object -First 20; throw 'Files were left behind' }
+
+  install-linux:
+    name: Install (linux-x86_64)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: visualpy-linux-x86_64
+          path: dist
+      - run: sudo apt-get update -q && sudo apt-get install -qy xvfb $QT_LIBRARIES
+      - run: chmod +x dist/*.AppImage
+      - name: Open the Studio and run a project
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python3 installer/smoke_test.py studio dist/*.AppImage studio.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot-linux
+          path: studio.png
+      # --zig is what the Studio asks for on a computer without a compiler
+      - name: Compile a project and start the result
+        run: |
+          dist/*.AppImage --appimage-extract > /dev/null
+          xvfb-run -a python3 installer/smoke_test.py compile squashfs-root/visualpy-runtime/bin/python3 --zig
+
+  install-macos:
+    name: Install (macos-${{ matrix.arch }})
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x86_64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: visualpy-macos-${{ matrix.arch }}
+          path: dist
+      - name: Copy the app from the disk image
+        run: |
+          hdiutil attach dist/*.dmg -mountpoint /tmp/visualpy -nobrowse
+          cp -R /tmp/visualpy/VisualPy.app /Applications/
+          hdiutil detach /tmp/visualpy
+      - name: Open the Studio and run a project
+        run: python3 installer/smoke_test.py studio /Applications/VisualPy.app/Contents/MacOS/VisualPy studio.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot-macos-${{ matrix.arch }}
+          path: studio.png
+      - name: Using the app must not break its signature
+        run: codesign --verify --strict /Applications/VisualPy.app
+      - name: Compile a project and start the result
+        run: python3 installer/smoke_test.py compile /Applications/VisualPy.app/Contents/Resources/visualpy-runtime/bin/python3

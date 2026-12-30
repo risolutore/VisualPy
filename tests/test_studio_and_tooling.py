@@ -402,3 +402,16 @@ def test_installed_studio_ignores_plugins_of_the_current_folder(tmp_path) -> Non
 
     assert searches_current_folder() == "True"
     assert searches_current_folder("-P") == "False"
+
+
+def test_linux_without_a_compiler_uses_the_one_nuitka_downloads(tmp_path, monkeypatch) -> None:
+    from visualpy_studio.runner import nuitka_builder
+
+    doc = FormDocument()
+    doc.create_new_project(tmp_path, "Demo")
+    assert doc.project is not None
+    monkeypatch.setattr(nuitka_builder.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(nuitka_builder, "detect_c_compiler", lambda: None)
+    assert "--zig" in build_nuitka_command(doc.project)
+    monkeypatch.setattr(nuitka_builder, "detect_c_compiler", lambda: "/usr/bin/gcc")
+    assert "--zig" not in build_nuitka_command(doc.project)

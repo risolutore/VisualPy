@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -144,3 +145,18 @@ def test_editor_is_classic_when_web_engine_was_not_prepared() -> None:
         "assert prepare_web_engine() is False"
     )
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
+
+
+@pytest.mark.parametrize(("restriction", "expected"), [("1\n", "1"), ("0\n", None), (None, None)])
+def test_chromium_sandbox_is_given_up_only_where_linux_forbids_it(
+    monkeypatch, tmp_path, restriction, expected
+) -> None:
+    setting = tmp_path / "restriction"
+    if restriction is not None:
+        setting.write_text(restriction)
+    monkeypatch.setattr(monaco_widget, "_USERNS_RESTRICTION", setting)
+    # Set first, so that monkeypatch also restores what the function writes
+    monkeypatch.setenv("QTWEBENGINE_DISABLE_SANDBOX", "")
+    monkeypatch.delenv("QTWEBENGINE_DISABLE_SANDBOX")
+    monaco_widget._adapt_sandbox_to_system()
+    assert os.environ.get("QTWEBENGINE_DISABLE_SANDBOX") == expected
