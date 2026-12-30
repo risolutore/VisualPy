@@ -22,6 +22,13 @@ Build modern, native-feeling desktop applications for **Windows 11**, **Linux**,
 
 ---
 
+## Install
+
+Windows users get a normal installer: no Python, no administrator password. VisualPy is not digitally signed, so the system shows a warning the first time. The guide explains what to do:
+
+* [Install VisualPy Studio](docs/INSTALL.md) (English)
+* [Installare VisualPy Studio](docs/INSTALLAZIONE.md) (Italiano)
+
 ## Quick Start (Development)
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+:
@@ -42,6 +49,14 @@ uv run visualpy-studio examples/smart_discount_calc
 ```bash
 uv run pytest
 ```
+
+## Building the Windows Installer
+
+```bash
+uv run --group installer python installer/windows/build.py
+```
+
+Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php). With `--app-only` it only prepares `build/windows/app`, which already runs with `VisualPy.exe`. GitHub Actions builds, installs and tests the installer for every pull request.
 
 ## Roadmap
 

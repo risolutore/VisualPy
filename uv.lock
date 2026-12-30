@@ -28,6 +28,12 @@ wheels = [
 ]
 
 [[package]]
+name = "nuitka"
+version = "4.4.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f2/00/b1b9661c006976e88b393032a6b6e8a21ec564222eefb7cf8b875fc63c28/nuitka-4.4.4.tar.gz", hash = "sha256:9bd3f93943d96f2688a25a23879560c4aa0b95c9c4b8033f88f718669273c4e5", size = 5071664, upload-time = "2026-12-17T16:55:40.15Z" }
+
+[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -244,10 +250,16 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+bundle = [
+    { name = "nuitka" },
+]
 dev = [
     { name = "pytest" },
     { name = "pytest-qt" },
     { name = "ruff" },
+]
+installer = [
+    { name = "ziglang", marker = "sys_platform == 'win32'" },
 ]
 
 [package.metadata]
@@ -257,8 +269,20 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+bundle = [{ name = "nuitka", specifier = ">=4.4.4" }]
 dev = [
     { name = "pytest", specifier = ">=8.0.0" },
     { name = "pytest-qt", specifier = ">=4.4.0" },
     { name = "ruff", specifier = ">=0.6.0" },
+]
+installer = [{ name = "ziglang", marker = "sys_platform == 'win32'", specifier = ">=0.17.1" }]
+
+[[package]]
+name = "ziglang"
+version = "0.17.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/9e/6333441c72f2099c7c181213309982e53ec3cb157f5b86a3a0155a06896b/ziglang-0.17.1-py3-none-win32.whl", hash = "sha256:ae28f1f1150b95c8b1bb5e185d18e6c542877dc480e2476ccc81dac41f191b71", size = 103729619, upload-time = "2026-11-05T12:13:23.41Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/6c/2013114fa780f0cf490cdc98bdd5bf7dce706a5dbd86e50ec4132cf7d4b1/ziglang-0.17.1-py3-none-win_amd64.whl", hash = "sha256:69c3dfc3aff6a297ec4017aa904782c0e450eb988982d7f675d83edce27526fb", size = 101924940, upload-time = "2026-11-05T12:13:31.641Z" },
+    { url = "https://files.pythonhosted.org/packages/70/34/a1d775ceaf325b08c3aca909865e057919d0fe1355e2b59081500ef230a1/ziglang-0.17.1-py3-none-win_arm64.whl", hash = "sha256:27a8da5f8eaa0e76ebbc7c2594130ed4646c1101ada2ce0aa86fe580c74154b9", size = 97412346, upload-time = "2026-11-05T12:13:39.491Z" },
 ]

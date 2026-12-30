@@ -1,0 +1,82 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --locked --group installer
+      - run: uv run --no-sync python installer/windows/build.py
+      - name: Checksum
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Tee-Object dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: visualpy-windows-installer
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+  # A separate machine that has neither uv nor the build files, like a user's computer
+  install:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: visualpy-windows-installer
+          path: dist
+      - name: Install
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log'
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\VisualPy"
+          if (-not (Test-Path "$app\VisualPy.exe")) { throw "VisualPy.exe is not in $app" }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\VisualPy Studio.lnk"
+          if (-not (Test-Path $menu)) { throw 'The Start menu shortcut is missing' }
+          "APP=$app" >> $env:GITHUB_ENV
+      - name: Open and close the Studio
+        run: '& "$env:APP\visualpy-runtime\python.exe" installer/windows/smoke_test.py studio'
+      - name: Run a project
+        run: '& "$env:APP\visualpy-runtime\python.exe" installer/windows/smoke_test.py run'
+      # --zig is what Nuitka downloads by itself on a computer without Visual Studio
+      - name: Compile a project and start the result
+        run: '& "$env:APP\visualpy-runtime\python.exe" installer/windows/smoke_test.py compile --zig'
+      - name: Studio log
+        if: failure()
+        run: Get-Content "$env:LOCALAPPDATA\VisualPy\logs\studio.log" -ErrorAction SilentlyContinue
+      - name: Install again over the existing version, then uninstall
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "Update failed: $($p.ExitCode)" }
+          $p = Start-Process "$env:APP\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          Start-Sleep 5
+          if (Test-Path $env:APP) { Get-ChildItem $env:APP -Recurse | Select-Object -First 20; throw 'Files were left behind' }

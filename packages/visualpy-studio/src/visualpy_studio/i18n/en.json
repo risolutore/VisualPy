@@ -146,6 +146,7 @@
   "nuitka.output_dir": "Output Directory:",
   "nuitka.cmd_preview": "Generated Nuitka Command:",
   "nuitka.status.ok": "Nuitka & C compiler detected and ready.",
+  "nuitka.status.first_download": "Nuitka is ready. If this computer has no suitable C compiler, the first build downloads one by itself: it needs Internet access and can take a few minutes.",
   "nuitka.status.missing": "Nuitka is not installed in the current environment yet (click 'Install Nuitka' or run `uv add --dev nuitka`).",
   "nuitka.btn.install": "Install Nuitka",
   "nuitka.btn.compile": "Start Native Compilation",

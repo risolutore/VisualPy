@@ -53,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from visualpy_studio import __version__
     from visualpy_studio.i18n import i18n, t
+    from visualpy_studio.ui.app_icon import app_icon, set_windows_app_id
     from visualpy_studio.ui.splash import VisualPySplashScreen
     from visualpy_studio.ui.studio_theme import apply_studio_ide_theme
 
@@ -64,9 +65,11 @@ def main(argv: list[str] | None = None) -> int:
 
         prepare_web_engine()  # Must run before the QApplication is created
 
+    set_windows_app_id()
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(sys.argv)
     app.setApplicationName("VisualPy Studio")
+    app.setWindowIcon(app_icon())
 
     splash: VisualPySplashScreen | None = None
     if not args.no_splash:

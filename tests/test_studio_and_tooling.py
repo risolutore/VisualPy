@@ -368,3 +368,37 @@ def test_studio_scratch_relative_canvas_row_drop_and_selection_accuracy(qtbot, t
     assert studio.document.schema.find_node(b2) is None
     studio.document.undo_stack.redo()
     assert studio.document.schema.find_node(b2) is not None
+
+
+def test_compile_dialog_announces_the_first_compiler_download(qtbot, tmp_path, monkeypatch) -> None:
+    from visualpy_studio.runner import nuitka_builder
+
+    monkeypatch.setattr(nuitka_builder, "is_nuitka_available", lambda: True)
+    monkeypatch.setattr(nuitka_builder, "detect_c_compiler", lambda: None)
+    monkeypatch.setattr(nuitka_builder.platform, "system", lambda: "Windows")
+    doc = FormDocument()
+    doc.create_new_project(tmp_path, "Demo")
+    assert doc.project is not None
+    dialog = nuitka_builder.NuitkaCompileDialog(doc.project)
+    qtbot.addWidget(dialog)
+    assert t("nuitka.status.first_download") in dialog._lbl_status.text()
+    assert dialog._btn_compile.isEnabled()
+
+
+def test_installed_studio_ignores_plugins_of_the_current_folder(tmp_path) -> None:
+    import subprocess
+    import sys
+
+    code = (
+        "from pathlib import Path; from visualpy_studio.plugins.manager import PluginManager;"
+        "print(Path.cwd() / 'plugins' in PluginManager()._search_dirs)"
+    )
+
+    def searches_current_folder(*options: str) -> str:
+        command = [sys.executable, *options, "-c", code]
+        return subprocess.run(
+            command, cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
+        ).stdout.strip()
+
+    assert searches_current_folder() == "True"
+    assert searches_current_folder("-P") == "False"

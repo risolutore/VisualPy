@@ -16,6 +16,14 @@ dev = [
     "pytest-qt>=4.4.0",
     "ruff>=0.6.0",
 ]
+# Extra packages shipped inside the installed Studio
+bundle = [
+    "nuitka>=4.4.4",
+]
+# Tools that build the installer
+installer = [
+    "ziglang>=0.17.1; sys_platform == 'win32'",
+]
 
 [tool.uv.sources]
 visualpy = { workspace = true }
