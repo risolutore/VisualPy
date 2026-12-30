@@ -374,3 +374,34 @@ def test_ai_panel_reports_the_reply_on_the_gui_thread(qtbot, monkeypatch) -> Non
     with qtbot.waitSignal(query.completed, timeout=5000) as done:
         query.start()
     assert done.args == ["risposta"]
+
+
+@pytest.mark.parametrize("studio_dark", [True, False])
+def test_form_preview_is_readable_whatever_the_studio_theme(
+    qtbot, qapp, tmp_path: Path, studio_dark: bool
+) -> None:
+    from PySide6.QtGui import QPalette
+    from visualpy_studio.ui import apply_studio_ide_theme
+
+    before = qapp.palette(), qapp.styleSheet()
+    apply_studio_ide_theme(qapp, dark=studio_dark)
+    try:
+        studio = _studio(qtbot, tmp_path)
+        ids = [studio.document.add_control(kind) for kind in ("Label", "TextBox", "Table", "Button")]
+        studio.show()
+        for mode in ("light", "dark"):
+            studio.canvas.set_preview_theme(mode)
+            for control_id in ids:
+                colors = studio.canvas._live_controls[control_id].qt_widget.palette()
+                text = colors.color(QPalette.ColorRole.WindowText).lightness()
+                assert (text > 128) == (mode == "dark"), (mode, control_id)
+                for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Button):
+                    background = colors.color(role).lightness()
+                    assert (background < 128) == (mode == "dark"), (mode, control_id, role)
+        # Switching the Studio theme afterwards must not recolor the form
+        apply_studio_ide_theme(qapp, dark=not studio_dark)
+        label = studio.canvas._live_controls[ids[0]].qt_widget
+        assert label.palette().color(QPalette.ColorRole.WindowText).lightness() > 128
+    finally:
+        qapp.setPalette(before[0])
+        qapp.setStyleSheet(before[1])

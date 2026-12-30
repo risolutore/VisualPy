@@ -508,6 +508,7 @@ class StudioMainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             apply_studio_ide_theme(app, dark=dark)
+            self.canvas.schedule_rebuild()  # The new stylesheet repainted the form too
 
     def _connect_signals(self) -> None:
         self.canvas.control_double_clicked.connect(self._on_canvas_double_click)

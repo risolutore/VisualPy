@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPalette,
     QPen,
 )
 from PySide6.QtWidgets import (
@@ -37,7 +38,7 @@ from PySide6.QtWidgets import (
 from visualpy.controls import Control
 from visualpy.loader import build_control_tree
 from visualpy.schema import LayoutProps, WidgetNode
-from visualpy.theme import build_palette
+from visualpy.theme import VARIANT_STYLESHEET, build_palette, is_system_dark
 
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.models import FormDocument
@@ -547,7 +548,6 @@ class SmartDesignCanvas(QScrollArea):
 
         # Live form surface
         self._surface = _FormSurface(self)
-        self._surface.setPalette(build_palette(dark=False))
         self._surface.setAutoFillBackground(True)
 
         frame_layout.addWidget(self._title_bar)
@@ -586,16 +586,31 @@ class SmartDesignCanvas(QScrollArea):
 
     def set_preview_theme(self, mode: str) -> None:
         self._preview_theme = mode
-        if mode == "dark":
-            self._surface.setPalette(build_palette(dark=True))
-            self._surface.setAutoFillBackground(True)
-        elif mode == "light":
-            self._surface.setPalette(build_palette(dark=False))
-            self._surface.setAutoFillBackground(True)
-        else:
-            self._surface.setPalette(QApplication.palette())
-            self._surface.setAutoFillBackground(True)
         self.rebuild_canvas()
+
+    def _apply_preview_palette(self) -> None:
+        """Give the form its own colors, independent of the Studio theme.
+
+        While an application stylesheet is active Qt neither propagates a parent's palette nor
+        keeps the text color set through it: backgrounds need the palette on every widget, text
+        needs a stylesheet rule. The runtime variants (title, primary, danger...) come last so
+        that they look as in the generated app, not as in Studio.
+        """
+        dark = self._preview_theme == "dark" or (
+            self._preview_theme == "system" and is_system_dark()
+        )
+        palette = build_palette(dark)
+        text = palette.color(QPalette.ColorRole.Text).name()
+        muted = palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text).name()
+        sheet = (
+            f"QWidget {{ color: {text}; }}\nQWidget:disabled {{ color: {muted}; }}\n"
+            f"{VARIANT_STYLESHEET}"
+        )
+        if self._surface.styleSheet() != sheet:
+            self._surface.setStyleSheet(sheet)
+        for widget in (self._surface, *self._surface.findChildren(QWidget)):
+            widget.ensurePolished()  # Polishing later would bring the Studio palette back
+            widget.setPalette(palette)
 
     def rebuild_canvas(self) -> None:
         """Re-render the live widget tree from FormDocument.schema with design-mode aids."""
@@ -642,6 +657,7 @@ class SmartDesignCanvas(QScrollArea):
             self._decorate_empty_containers(schema.root)
 
         self._surface._layout.addWidget(root_ctrl.qt_widget)
+        self._apply_preview_palette()
 
         for cid, ctrl in self._live_controls.items():
             self._register_design_widget(ctrl.qt_widget, cid)
