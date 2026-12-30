@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QMessageBox, QSpinBox
 from visualpy import (
@@ -388,3 +388,33 @@ def test_assets_folder_must_stay_inside_the_project(tmp_path: Path, folder: str)
     with pytest.raises(ValueError, match="outside"):
         doc.import_asset(_picture(tmp_path / "a.png"))
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("dark", [True, False])
+def test_number_fields_show_their_arrows(qtbot, qapp, dark: bool) -> None:
+    before = qapp.palette(), qapp.styleSheet()
+    apply_studio_ide_theme(qapp, dark=dark)
+    try:
+        doc = FormDocument()
+        inspector = PropertyAndEventInspector(doc)
+        qtbot.addWidget(inspector)
+        inspector.resize(320, 900)
+        inspector.show()
+        qtbot.waitUntil(lambda: not inspector._refresh_timer.isActive())
+        spin = inspector.findChild(QSpinBox, "win_min_width")
+        shot = spin.grab().toImage()
+        ratio = shot.devicePixelRatio()
+        height = spin.height()
+        for top, bottom in ((4, height // 2 - 1), (height // 2 + 1, height - 4)):
+            shades = [
+                shot.pixelColor(int(x * ratio), int(y * ratio)).lightness()
+                for x in range(spin.width() - 16, spin.width() - 5)
+                for y in range(top, bottom)
+            ]
+            assert max(shades) - min(shades) > 120
+        # The arrows must also work: one click on the upper one is one step
+        qtbot.mouseClick(spin, Qt.MouseButton.LeftButton, pos=QPoint(spin.width() - 10, 8))
+        assert doc.schema.min_width == 20
+    finally:
+        qapp.setPalette(before[0])
+        qapp.setStyleSheet(before[1])
