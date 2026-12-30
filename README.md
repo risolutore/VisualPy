@@ -14,7 +14,7 @@ Build modern, native-feeling desktop applications for **Windows 11**, **Linux**,
   * Modern VS Code-inspired dark/light UI with vector SVG icons, splash screen, and collapsible Activity Bar.
   * Live WYSIWYG design canvas with Undo/Redo and Light/Dark/System theme preview.
   * Property & Event Inspector + Widget Hierarchy Tree.
-  * Built-in Python Code Editor with syntax highlighting, `self.<widget>` autocompletion, and safe AST-based double-click event jumping.
+  * Embedded **Monaco** code editor (the VS Code component; `--editor classic` for a lightweight one) with syntax highlighting, `self.<widget>` autocompletion, and safe AST-based double-click event jumping.
   * **Extensible Plugin System:** Add custom controls, commands, and sidebar panels via `plugins/` or Python entry points (`visualpy.plugins`).
   * **Multi-Provider AI Assistant Ready (BYOK):** Connect Google Gemini, OpenAI-compatible APIs, Anthropic Claude, or local free Ollama / LM Studio.
   * Bilingual UI out-of-the-box (**English** & **Italiano**).

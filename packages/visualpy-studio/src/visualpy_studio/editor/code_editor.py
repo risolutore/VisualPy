@@ -6,7 +6,7 @@ import keyword
 import re
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRect, QSize, QStringListModel, Qt
+from PySide6.QtCore import QRect, QSize, QStringListModel, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -19,6 +19,8 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import QCompleter, QPlainTextEdit, QTextEdit, QWidget
+
+from visualpy_studio.editor.completions import control_completions
 
 
 class PythonSyntaxHighlighter(QSyntaxHighlighter):
@@ -84,6 +86,8 @@ class _LineNumberArea(QWidget):
 class PythonCodeEditor(QPlainTextEdit):
     """Integrated Python editor featuring 4-space indent, line numbers, and `self.` completer."""
 
+    modification_changed = Signal(bool)
+
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("vpyCodeEditor")
@@ -108,14 +112,23 @@ class PythonCodeEditor(QPlainTextEdit):
         self.updateRequest.connect(self._update_line_area)
         self.cursorPositionChanged.connect(self._highlight_current_line)
 
+        self.document().modificationChanged.connect(self.modification_changed)
+
         self._update_line_area_width(0)
         self._highlight_current_line()
 
+    def is_modified(self) -> bool:
+        return self.document().isModified()
+
+    def mark_saved(self) -> None:
+        self.document().setModified(False)
+
+    def sync(self) -> None:
+        """Nothing to wait for: the text lives in this widget."""
+
     def set_control_completions(self, control_ids: Sequence[str]) -> None:
         """Update `self.<id>` suggestions whenever the form schema changes."""
-        builtins = ["alert", "confirm", "ask_text", "asset", "close", "title", "pick_open_file"]
-        items = sorted({cid for cid in control_ids if cid != "root"} | set(builtins))
-        self._completion_model.setStringList(items)
+        self._completion_model.setStringList(control_completions(control_ids))
 
     def line_number_area_width(self) -> int:
         digits = max(2, len(str(max(1, self.blockCount()))))
