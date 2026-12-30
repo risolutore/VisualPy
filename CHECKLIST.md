@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 42 test su 42 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 44 test su 44 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -47,6 +47,7 @@ I comportamenti principali sono coperti da `tests/test_regressions.py`; non ogni
 - [x] Le righe delle tabelle si modificano come `a, b; c, d` e restano una lista.
 - [x] Un controllo trascinato accanto a una scheda finisce dentro la scheda invece di sparire.
 - [x] Tab e Shift+Tab indentano e deindentano la selezione; prima Tab la cancellava.
+- [x] I colori del form sul canvas non dipendono più dal tema dello Studio: con lo Studio scuro le etichette erano illeggibili e l'anteprima scura non aveva effetto sui controlli.
 
 ### Esecuzione, compilazione, plugin, AI
 - [x] Accenti e simboli sono corretti nella console anche su Windows.
@@ -142,3 +143,4 @@ uv run ruff check .
 | Data | Modifica | Verifica |
 |---|---|---|
 | 30/12/2026 | Analisi del codice, correzioni della sezione 2, 28 nuovi casi di test, valutazione dell'editor, creazione di questo documento | 42 test superati, Ruff pulito, Studio ed esempio avviati senza schermo su Windows |
+| 30/12/2026 | Colori del form sul canvas indipendenti dal tema dello Studio | 44 test superati, schermate confrontate con Studio chiaro e scuro |
