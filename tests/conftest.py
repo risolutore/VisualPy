@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
+from visualpy_studio.editor import prepare_web_engine
 from visualpy_studio.studio_window import StudioMainWindow
+
+if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    if os.name == "nt":  # Without fonts every glyph is a wide box and layouts are unrealistic
+        fonts = Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "Fonts"
+        os.environ.setdefault("QT_QPA_FONTDIR", str(fonts))
+# Qt accepts custom URL schemes only before pytest-qt creates the QApplication
+prepare_web_engine()
 
 
 @pytest.fixture(autouse=True)

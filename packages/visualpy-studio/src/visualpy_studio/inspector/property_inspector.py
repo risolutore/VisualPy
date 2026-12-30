@@ -32,6 +32,8 @@ from visualpy.schema import CONTROL_CATALOG, LayoutProps, WidgetNode
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.models import FormDocument
 
+_MIN_FIELD_WIDTH = 64  # px: below this a field moves under its label
+
 
 class _AnchorCrossWidget(QWidget):
     """Visual Studio-style interactive 4-edge anchor picker (Top/Bottom/Left/Right)."""
@@ -175,8 +177,29 @@ class PropertyAndEventInspector(QWidget):
             # field while the user is still typing the number.
             for spin in self._props_container.findChildren(QAbstractSpinBox):
                 spin.setKeyboardTracking(False)
+            self._let_fields_shrink()
         finally:
             self._building = False
+
+    def _let_fields_shrink(self) -> None:
+        """Make every field follow the panel width instead of being cut off by it.
+
+        By default a combo box is at least as wide as its longest entry, and line edits, spin
+        boxes and buttons have a sizeable minimum too.
+        """
+        for container in (self._props_container, self._events_container):
+            for combo in container.findChildren(QComboBox):
+                combo.setSizeAdjustPolicy(
+                    QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+                )
+                combo.setToolTip(combo.currentText())  # The visible text may be elided
+            for kind in (QComboBox, QLineEdit, QAbstractSpinBox, QPushButton):
+                for field in container.findChildren(kind):
+                    if not isinstance(field.parent(), QAbstractSpinBox | QComboBox):
+                        field.setMinimumWidth(_MIN_FIELD_WIDTH)
+            for form in container.findChildren(QFormLayout):
+                form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+                form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
     def _build_window_inspector(self) -> None:
         schema = self._doc.schema

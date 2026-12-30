@@ -405,3 +405,44 @@ def test_form_preview_is_readable_whatever_the_studio_theme(
     finally:
         qapp.setPalette(before[0])
         qapp.setStyleSheet(before[1])
+
+
+@pytest.mark.parametrize("language", ["it", "en"])
+def test_inspector_fields_shrink_with_the_panel(qtbot, qapp, language: str) -> None:
+    from visualpy.schema import CONTROL_CATALOG
+    from visualpy_studio.ui import apply_studio_ide_theme
+
+    before = qapp.palette(), qapp.styleSheet(), i18n.language
+    apply_studio_ide_theme(qapp)
+    i18n.language = language
+    try:
+        doc = FormDocument()
+        inspector = PropertyAndEventInspector(doc)
+        qtbot.addWidget(inspector)
+        inspector.resize(290, 700)  # The narrowest width Studio allows
+        inspector.show()
+        too_wide = {}
+        for mode in ("column", "relative"):
+            doc.update_control_layout("root", "container_mode", mode)
+            for kind in CONTROL_CATALOG:
+                if kind in ("Window", "Tab"):
+                    continue
+                node_id = doc.add_control(kind)
+                doc.update_control_layout_batch(
+                    node_id, {"width_mode": "fixed", "height_mode": "fixed"}, "test"
+                )
+                doc.select(node_id)
+                for tab, area in enumerate((inspector._props_scroll, inspector._events_scroll)):
+                    inspector._tabs.setCurrentIndex(tab)
+                    inspector.refresh()
+                    # New fields count only once Qt has shown them: until then the hint is ~0
+                    content = area.widget()
+                    qtbot.waitUntil(lambda c=content: c.minimumSizeHint().width() > 20)
+                    excess = content.minimumSizeHint().width() - area.viewport().width()
+                    if excess > 0:
+                        too_wide[mode, kind, tab] = excess
+        assert not too_wide
+    finally:
+        i18n.language = before[2]
+        qapp.setPalette(before[0])
+        qapp.setStyleSheet(before[1])

@@ -41,6 +41,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Disable startup splash screen",
     )
+    parser.add_argument(
+        "--editor",
+        choices=("monaco", "classic"),
+        default="monaco",
+        help="Code editor component ('monaco' default, or the lightweight 'classic')",
+    )
     args = parser.parse_args(argv)
 
     from PySide6.QtWidgets import QApplication
@@ -52,6 +58,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.lang:
         i18n.language = args.lang
+
+    if args.editor == "monaco":
+        from visualpy_studio.editor.monaco import prepare_web_engine
+
+        prepare_web_engine()  # Must run before the QApplication is created
 
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(sys.argv)
@@ -75,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         splash.set_progress(0.85, t("splash.loading_plugins"))
 
     proj_path = Path(args.project).resolve() if args.project else None
-    win = StudioMainWindow(initial_project=proj_path)
+    win = StudioMainWindow(initial_project=proj_path, editor=args.editor)
     win.show()
 
     if splash is not None:
