@@ -30,6 +30,7 @@ class ControlSpec:
     default_width_mode: str = "fill"  # "auto" | "fill" | "fixed"
     default_height_mode: str = "auto"  # "auto" | "fill" | "fixed"
     python_type: str = "Control"
+    default_fixed_size: tuple[int, int] = (140, 36)  # px, used by the "fixed" modes
 
 
 CONTROL_CATALOG: dict[str, ControlSpec] = {
@@ -44,6 +45,7 @@ CONTROL_CATALOG: dict[str, ControlSpec] = {
         default_props={},
         default_width_mode="fixed",
         default_height_mode="fixed",
+        default_fixed_size=(240, 160),
         python_type="Panel",
     ),
     "Column": ControlSpec(
@@ -147,6 +149,22 @@ CONTROL_CATALOG: dict[str, ControlSpec] = {
         default_height_mode="auto",
         python_type="ProgressBar",
     ),
+    "Image": ControlSpec(
+        type_name="Image",
+        category="display",
+        id_prefix="img",
+        is_container=False,
+        default_event="click",
+        events=("click",),
+        default_props={
+            "source": "",
+            "fit": "contain",  # "contain" | "cover" | "stretch" | "none"
+        },
+        default_width_mode="fixed",
+        default_height_mode="fixed",
+        default_fixed_size=(160, 120),
+        python_type="Image",
+    ),
     # --- Inputs ---
     "Button": ControlSpec(
         type_name="Button",
@@ -179,6 +197,23 @@ CONTROL_CATALOG: dict[str, ControlSpec] = {
         default_width_mode="fill",
         default_height_mode="auto",
         python_type="TextBox",
+    ),
+    "TextArea": ControlSpec(
+        type_name="TextArea",
+        category="input",
+        id_prefix="txa",
+        is_container=False,
+        default_event="change",
+        events=("change",),
+        default_props={
+            "text": "",
+            "placeholder": "Enter text...",
+            "read_only": False,
+            "word_wrap": True,
+        },
+        default_width_mode="fill",
+        default_height_mode="fill",
+        python_type="TextArea",
     ),
     "NumberBox": ControlSpec(
         type_name="NumberBox",
@@ -223,6 +258,23 @@ CONTROL_CATALOG: dict[str, ControlSpec] = {
         default_width_mode="fill",
         default_height_mode="auto",
         python_type="ComboBox",
+    ),
+    "DatePicker": ControlSpec(
+        type_name="DatePicker",
+        category="input",
+        id_prefix="dat",
+        is_container=False,
+        default_event="change",
+        events=("change",),
+        default_props={
+            "value": "",  # ISO "YYYY-MM-DD"; empty = today
+            "min_date": "",
+            "max_date": "",
+            "format": "",  # e.g. "dd/MM/yyyy"; empty = system format
+        },
+        default_width_mode="fill",
+        default_height_mode="auto",
+        python_type="DatePicker",
     ),
     "Slider": ControlSpec(
         type_name="Slider",
@@ -426,6 +478,8 @@ class WidgetNode:
             LayoutProps(
                 width_mode=spec.default_width_mode,
                 height_mode=spec.default_height_mode,
+                fixed_width=spec.default_fixed_size[0],
+                fixed_height=spec.default_fixed_size[1],
                 padding=12 if ctrl_type in ("Card", "Tab") else 0,
                 spacing=10,
             )
@@ -443,6 +497,19 @@ class WidgetNode:
         )
 
 
+WINDOW_START_POSITIONS = ("default", "center", "custom")
+
+_OPTIONAL_WINDOW_FIELDS: dict[str, Any] = {
+    "icon": "",
+    "min_width": 0,
+    "min_height": 0,
+    "resizable": True,
+    "start_position": "default",
+    "start_x": 0,
+    "start_y": 0,
+}
+
+
 @dataclass
 class FormSchema:
     """Top-level window definition serialized as a .vpy.json file."""
@@ -454,6 +521,13 @@ class FormSchema:
     height: int = 440
     theme: str = "system"  # "system" | "light" | "dark"
     target_os: str = "auto"  # "auto" | "windows" | "macos" | "linux"
+    icon: str = ""  # Image file, relative to the project folder
+    min_width: int = 0  # 0 = decided by the content
+    min_height: int = 0
+    resizable: bool = True
+    start_position: str = "default"  # "default" (chosen by the OS) | "center" | "custom"
+    start_x: int = 0  # Used by "custom"
+    start_y: int = 0
     root: WidgetNode = field(
         default_factory=lambda: WidgetNode(
             id="root",
@@ -475,7 +549,7 @@ class FormSchema:
         return FormSchema.from_dict(self.to_dict())
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "schema_version": self.schema_version,
             "name": self.name,
             "title": self.title,
@@ -483,8 +557,13 @@ class FormSchema:
             "height": self.height,
             "theme": self.theme,
             "target_os": self.target_os,
-            "root": self.root.to_dict(),
         }
+        # Written only when set, so existing forms do not change when they are saved again
+        for key, default in _OPTIONAL_WINDOW_FIELDS.items():
+            if getattr(self, key) != default:
+                data[key] = getattr(self, key)
+        data["root"] = self.root.to_dict()
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FormSchema:
@@ -498,6 +577,10 @@ class FormSchema:
             height=int(data.get("height", 440)),
             theme=str(data.get("theme", "system")),
             target_os=str(data.get("target_os", "auto")),
+            **{
+                key: type(default)(data.get(key, default))
+                for key, default in _OPTIONAL_WINDOW_FIELDS.items()
+            },
             root=root,
         )
 
@@ -566,8 +649,8 @@ class FormSchema:
             layout=LayoutProps(
                 width_mode=spec.default_width_mode,
                 height_mode=spec.default_height_mode,
-                fixed_width=240 if control_type == "Panel" else 140,
-                fixed_height=160 if control_type == "Panel" else 36,
+                fixed_width=spec.default_fixed_size[0],
+                fixed_height=spec.default_fixed_size[1],
                 padding=12 if control_type in ("Card", "Tab") else 0,
                 spacing=self.hig_profile().control_spacing,
                 container_mode="relative" if control_type == "Panel" else "auto",

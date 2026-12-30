@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFocusEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -18,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -26,13 +31,48 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from visualpy.controls.inputs import parse_date
+from visualpy.controls.media import IMAGE_FITS
 from visualpy.hig import OS_HIG_PROFILES, detect_host_os
-from visualpy.schema import CONTROL_CATALOG, LayoutProps, WidgetNode
+from visualpy.schema import CONTROL_CATALOG, WINDOW_START_POSITIONS, LayoutProps, WidgetNode
 
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.models import FormDocument
 
 _MIN_FIELD_WIDTH = 64  # px: below this a field moves under its label
+_IMAGE_FILTER = "(*.png *.jpg *.jpeg *.svg *.ico *.bmp *.gif *.webp)"
+
+
+def _prop_label(key: str) -> str:
+    """Translated name of a control property; plugin properties fall back to their own name."""
+    text = t(f"prop.{key}")
+    return key.replace("_", " ").capitalize() if text == f"prop.{key}" else text
+
+
+class _MultilineEdit(QPlainTextEdit):
+    """Small text area that, like a line edit, reports its value when the focus leaves it."""
+
+    editing_finished = Signal()
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(84)
+
+    def sizeHint(self) -> QSize:
+        return QSize(_MIN_FIELD_WIDTH, 84)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        if event.reason() == Qt.FocusReason.PopupFocusReason:  # Its own context menu
+            return
+        # Unedited text is never reported: after an undo it would bring the old value back
+        if self.document().isModified():
+            self.document().setModified(False)
+            self.editing_finished.emit()
 
 
 class _AnchorCrossWidget(QWidget):
@@ -144,6 +184,12 @@ class PropertyAndEventInspector(QWidget):
         if not self._refresh_timer.isActive():
             self._refresh_timer.start()
 
+    def commit_pending_edit(self) -> None:
+        """Apply the field being typed in: shortcuts such as F5 do not take the focus away."""
+        focused = self.focusWidget()
+        if focused is not None and focused.hasFocus():
+            focused.clearFocus()
+
     def retranslate_ui(self) -> None:
         self._lbl_header.setText(t("inspector.title"))
         self._tabs.setTabText(0, t("inspector.tab.props"))
@@ -233,6 +279,14 @@ class PropertyAndEventInspector(QWidget):
         sp_h.valueChanged.connect(lambda v: self._doc.update_window_meta(height=v))
         form.addRow(t("inspector.win_height"), sp_h)
 
+        self._add_window_size_rows(form)
+        self._add_window_start_rows(form)
+
+        ed_icon = self._create_image_picker(
+            schema.icon, lambda path: self._doc.update_window_meta(icon=path)
+        )
+        form.addRow(t("inspector.win_icon"), ed_icon)
+
         cmb_theme = QComboBox()
         for val in ("system", "light", "dark"):
             cmb_theme.addItem(val.capitalize(), val)
@@ -306,6 +360,88 @@ class PropertyAndEventInspector(QWidget):
 
         self._props_layout.addWidget(box)
 
+    def _add_window_size_rows(self, form: QFormLayout) -> None:
+        schema = self._doc.schema
+        chk_resizable = QCheckBox()
+        chk_resizable.setObjectName("win_resizable")
+        chk_resizable.setChecked(schema.resizable)
+        chk_resizable.toggled.connect(lambda on: self._doc.update_window_meta(resizable=on))
+        form.addRow(t("inspector.win_resizable"), chk_resizable)
+        if not schema.resizable:
+            return  # A fixed window has no minimum size
+
+        for key, limit in (("min_width", schema.width), ("min_height", schema.height)):
+            spin = QSpinBox()
+            spin.setObjectName(f"win_{key}")
+            spin.setRange(0, limit)
+            spin.setSingleStep(20)
+            spin.setSpecialValueText(t("inspector.win_min_auto"))
+            spin.setValue(getattr(schema, key))
+            spin.valueChanged.connect(lambda v, k=key: self._doc.update_window_meta(**{k: v}))
+            form.addRow(t(f"inspector.win_{key}"), spin)
+
+    def _add_window_start_rows(self, form: QFormLayout) -> None:
+        schema = self._doc.schema
+        cmb_start = QComboBox()
+        cmb_start.setObjectName("win_start_position")
+        for key in WINDOW_START_POSITIONS:
+            cmb_start.addItem(t(f"inspector.win_start.{key}"), key)
+        cmb_start.setCurrentIndex(max(0, cmb_start.findData(schema.start_position)))
+        cmb_start.currentIndexChanged.connect(
+            lambda _i: self._doc.update_window_meta(start_position=str(cmb_start.currentData()))
+        )
+        form.addRow(t("inspector.win_start_position"), cmb_start)
+        if schema.start_position != "custom":
+            return
+
+        for key in ("start_x", "start_y"):
+            spin = QSpinBox()
+            spin.setObjectName(f"win_{key}")
+            spin.setRange(-20_000, 20_000)  # Screens on the left or above have negative values
+            spin.setSingleStep(10)
+            spin.setValue(getattr(schema, key))
+            spin.valueChanged.connect(lambda v, k=key: self._doc.update_window_meta(**{k: v}))
+            form.addRow(t(f"inspector.win_{key}"), spin)
+
+    def _create_image_picker(self, value: str, commit: Callable[[str], None]) -> QWidget:
+        """Path field with a browse button that brings the chosen file into the project."""
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        edit = QLineEdit(value)
+        edit.setObjectName("image_path")
+        edit.setPlaceholderText("assets/...")
+        edit.setToolTip(value)
+        edit.editingFinished.connect(lambda: commit(edit.text().strip()))
+        browse = QToolButton()
+        browse.setText("…")
+        browse.setToolTip(t("inspector.browse_image"))
+
+        def _browse() -> None:
+            if self._doc.project is None:
+                QMessageBox.information(
+                    self, t("inspector.title"), t("inspector.image_needs_project")
+                )
+                return
+            chosen, _filter = QFileDialog.getOpenFileName(
+                self,
+                t("inspector.browse_image"),
+                str(self._doc.project.assets_path),
+                f"{t('inspector.image_files')} {_IMAGE_FILTER}",
+            )
+            if not chosen:
+                return
+            try:
+                commit(self._doc.import_asset(Path(chosen)))
+            except OSError as exc:
+                QMessageBox.warning(self, t("inspector.title"), str(exc))
+
+        browse.clicked.connect(_browse)
+        layout.addWidget(edit, 1)
+        layout.addWidget(browse)
+        return row
+
     def _build_control_inspector(self, node: WidgetNode) -> None:
         node_id = node.id
 
@@ -342,7 +478,7 @@ class PropertyAndEventInspector(QWidget):
 
         for key, val in node.props.items():
             editor = self._create_prop_editor(node_id, node.type, key, val)
-            p_form.addRow(key.replace("_", " ").capitalize(), editor)
+            p_form.addRow(_prop_label(key), editor)
 
         # Base properties (enabled / visible / tooltip)
         chk_enabled = QCheckBox()
@@ -351,14 +487,14 @@ class PropertyAndEventInspector(QWidget):
             lambda state: self._doc.update_control_prop(node_id, "enabled", state)
         )
         if "enabled" not in node.props:
-            p_form.addRow("Enabled", chk_enabled)
+            p_form.addRow(_prop_label("enabled"), chk_enabled)
 
         ed_tip = QLineEdit(str(node.props.get("tooltip", "")))
         ed_tip.editingFinished.connect(
             lambda: self._doc.update_control_prop(node_id, "tooltip", ed_tip.text())
         )
         if "tooltip" not in node.props:
-            p_form.addRow("Tooltip", ed_tip)
+            p_form.addRow(_prop_label("tooltip"), ed_tip)
 
         if node.type == "Tabs":
             btn_add_tab = QPushButton(t("inspector.add_tab"))
@@ -676,6 +812,31 @@ class PropertyAndEventInspector(QWidget):
             )
             return cmb
 
+        if ctrl_type == "Image" and key == "source":
+            return self._create_image_picker(
+                str(val), lambda path: self._doc.update_control_prop(node_id, key, path)
+            )
+
+        if ctrl_type == "Image" and key == "fit":
+            cmb_fit = QComboBox()
+            for fit in IMAGE_FITS:
+                cmb_fit.addItem(t(f"prop.fit.{fit}"), fit)
+            cmb_fit.setCurrentIndex(max(0, cmb_fit.findData(str(val))))
+            cmb_fit.currentIndexChanged.connect(
+                lambda _i: self._doc.update_control_prop(node_id, key, str(cmb_fit.currentData()))
+            )
+            return cmb_fit
+
+        if ctrl_type == "TextArea" and key == "text":
+            area = _MultilineEdit(str(val))
+            area.editing_finished.connect(
+                lambda: self._doc.update_control_prop(node_id, key, area.toPlainText())
+            )
+            return area
+
+        if ctrl_type == "DatePicker" and key in ("value", "min_date", "max_date"):
+            return self._create_date_editor(node_id, key, str(val))
+
         if isinstance(val, bool):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -731,6 +892,27 @@ class PropertyAndEventInspector(QWidget):
         ed = QLineEdit(str(val))
         ed.editingFinished.connect(lambda: self._doc.update_control_prop(node_id, key, ed.text()))
         return ed
+
+    def _create_date_editor(self, node_id: str, key: str, val: str) -> QLineEdit:
+        edit = QLineEdit(val)
+        edit.setObjectName(f"prop_{key}")
+        edit.setPlaceholderText(t("prop.value.today" if key == "value" else "prop.date.no_limit"))
+        edit.setToolTip(t("prop.date.hint"))
+
+        def _commit() -> None:
+            text = edit.text().strip()
+            try:
+                parsed = parse_date(text)
+            except ValueError:
+                edit.setText(val)  # Before the dialog, which takes the focus and commits again
+                QMessageBox.warning(
+                    self, t("inspector.title"), t("inspector.invalid_date", value=text)
+                )
+                return
+            self._doc.update_control_prop(node_id, key, parsed.isoformat() if parsed else "")
+
+        edit.editingFinished.connect(_commit)
+        return edit
 
     def _build_events_inspector(self, node: WidgetNode) -> None:
         spec = CONTROL_CATALOG.get(node.type)
