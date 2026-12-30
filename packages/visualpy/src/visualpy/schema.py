@@ -10,6 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from visualpy.fileio import atomic_write_text
+from visualpy.hig import OSHigProfile, get_hig_profile
+
 IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 
@@ -31,6 +34,18 @@ class ControlSpec:
 
 CONTROL_CATALOG: dict[str, ControlSpec] = {
     # --- Containers ---
+    "Panel": ControlSpec(
+        type_name="Panel",
+        category="layout",
+        id_prefix="pnl",
+        is_container=True,
+        default_event=None,
+        events=(),
+        default_props={},
+        default_width_mode="fixed",
+        default_height_mode="fixed",
+        python_type="Panel",
+    ),
     "Column": ControlSpec(
         type_name="Column",
         category="layout",
@@ -268,7 +283,7 @@ def is_valid_identifier(name: str) -> bool:
 
 @dataclass
 class LayoutProps:
-    """Human-friendly responsive layout settings for a control or container."""
+    """Human-friendly responsive layout & container-relative anchor settings."""
 
     width_mode: str = "fill"  # "auto" | "fill" | "fixed"
     height_mode: str = "auto"  # "auto" | "fill" | "fixed"
@@ -277,9 +292,25 @@ class LayoutProps:
     align: str = "stretch"  # "stretch" | "left" | "center" | "right"
     padding: int = 0
     spacing: int = 10
+    # Container layout behavior ("auto" infers from type: Panel->relative, Row->row, Column->column)
+    container_mode: str = "auto"  # "auto" | "relative" | "column" | "row"
+    content_align: str = "start"  # "start" | "center" | "end" (main-axis packing for Column/Row)
+    # Relative / Anchor positioning (used when parent container's effective mode is "relative")
+    anchor_left: bool = True
+    anchor_top: bool = True
+    anchor_right: bool = False
+    anchor_bottom: bool = False
+    anchor_h_center: bool = False
+    anchor_v_center: bool = False
+    margin_left: int = 16
+    margin_top: int = 16
+    margin_right: int = 16
+    margin_bottom: int = 16
+    offset_x: int = 0
+    offset_y: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "width_mode": self.width_mode,
             "height_mode": self.height_mode,
             "fixed_width": self.fixed_width,
@@ -288,11 +319,31 @@ class LayoutProps:
             "padding": self.padding,
             "spacing": self.spacing,
         }
+        if self.container_mode != "auto":
+            data["container_mode"] = self.container_mode
+        if self.content_align != "start":
+            data["content_align"] = self.content_align
+        data["anchors"] = {
+            "left": self.anchor_left,
+            "top": self.anchor_top,
+            "right": self.anchor_right,
+            "bottom": self.anchor_bottom,
+            "h_center": self.anchor_h_center,
+            "v_center": self.anchor_v_center,
+            "margin_left": self.margin_left,
+            "margin_top": self.margin_top,
+            "margin_right": self.margin_right,
+            "margin_bottom": self.margin_bottom,
+            "offset_x": self.offset_x,
+            "offset_y": self.offset_y,
+        }
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> LayoutProps:
         if not data:
             return cls()
+        anc = data.get("anchors") or {}
         return cls(
             width_mode=str(data.get("width_mode", "fill")),
             height_mode=str(data.get("height_mode", "auto")),
@@ -301,6 +352,20 @@ class LayoutProps:
             align=str(data.get("align", "stretch")),
             padding=int(data.get("padding", 0)),
             spacing=int(data.get("spacing", 10)),
+            container_mode=str(data.get("container_mode", "auto")),
+            content_align=str(data.get("content_align", "start")),
+            anchor_left=bool(anc.get("left", True)),
+            anchor_top=bool(anc.get("top", True)),
+            anchor_right=bool(anc.get("right", False)),
+            anchor_bottom=bool(anc.get("bottom", False)),
+            anchor_h_center=bool(anc.get("h_center", False)),
+            anchor_v_center=bool(anc.get("v_center", False)),
+            margin_left=int(anc.get("margin_left", 16)),
+            margin_top=int(anc.get("margin_top", 16)),
+            margin_right=int(anc.get("margin_right", 16)),
+            margin_bottom=int(anc.get("margin_bottom", 16)),
+            offset_x=int(anc.get("offset_x", 0)),
+            offset_y=int(anc.get("offset_y", 0)),
         )
 
 
@@ -319,6 +384,21 @@ class WidgetNode:
     def is_container(self) -> bool:
         spec = CONTROL_CATALOG.get(self.type)
         return bool(spec and spec.is_container)
+
+    def effective_container_mode(self) -> str:
+        """Resolve effective layout mode for a container: 'relative' | 'column' | 'row'."""
+        mode = self.layout.container_mode
+        if mode in ("relative", "column", "row"):
+            return mode
+        if self.type == "Panel":
+            return "relative"
+        if self.type == "Row":
+            return "row"
+        return "column"
+
+    @property
+    def is_relative_container(self) -> bool:
+        return self.is_container and self.effective_container_mode() == "relative"
 
     def clone(self) -> WidgetNode:
         return WidgetNode.from_dict(self.to_dict())
@@ -373,6 +453,7 @@ class FormSchema:
     width: int = 560
     height: int = 440
     theme: str = "system"  # "system" | "light" | "dark"
+    target_os: str = "auto"  # "auto" | "windows" | "macos" | "linux"
     root: WidgetNode = field(
         default_factory=lambda: WidgetNode(
             id="root",
@@ -387,6 +468,9 @@ class FormSchema:
         )
     )
 
+    def hig_profile(self) -> OSHigProfile:
+        return get_hig_profile(self.target_os)
+
     def clone(self) -> FormSchema:
         return FormSchema.from_dict(self.to_dict())
 
@@ -398,6 +482,7 @@ class FormSchema:
             "width": self.width,
             "height": self.height,
             "theme": self.theme,
+            "target_os": self.target_os,
             "root": self.root.to_dict(),
         }
 
@@ -412,16 +497,14 @@ class FormSchema:
             width=int(data.get("width", 560)),
             height=int(data.get("height", 440)),
             theme=str(data.get("theme", "system")),
+            target_os=str(data.get("target_os", "auto")),
             root=root,
         )
 
     def save(self, path: str | Path) -> None:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        atomic_write_text(target, json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n")
 
     @classmethod
     def load(cls, path: str | Path) -> FormSchema:
@@ -483,8 +566,11 @@ class FormSchema:
             layout=LayoutProps(
                 width_mode=spec.default_width_mode,
                 height_mode=spec.default_height_mode,
+                fixed_width=240 if control_type == "Panel" else 140,
+                fixed_height=160 if control_type == "Panel" else 36,
                 padding=12 if control_type in ("Card", "Tab") else 0,
-                spacing=10,
+                spacing=self.hig_profile().control_spacing,
+                container_mode="relative" if control_type == "Panel" else "auto",
             ),
         )
         if control_type == "Tabs":

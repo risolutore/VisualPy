@@ -10,6 +10,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QWidget
 from visualpy.controls import Control
+from visualpy.loader import register_control_builder, unregister_control_builder
 from visualpy.schema import CONTROL_CATALOG, ControlSpec, WidgetNode
 
 from visualpy_studio.models import FormDocument
@@ -73,7 +74,6 @@ class StudioExtensionContext:
     _log_console: Callable[[str], None]
     _on_register_command: Callable[[CommandContribution], None]
     _on_register_sidebar: Callable[[SidebarContribution], None]
-    _custom_builders: dict[str, Callable[[WidgetNode], Control]] = field(default_factory=dict)
     _disposables: list[Callable[[], None]] = field(default_factory=list)
 
     def get_code(self) -> str:
@@ -129,7 +129,8 @@ class StudioExtensionContext:
     ) -> None:
         """Register a custom GUI control type into the Toolbox and Canvas."""
         CONTROL_CATALOG[spec.type_name] = spec
-        self._custom_builders[spec.type_name] = builder
+        register_control_builder(spec.type_name, builder)
+        self._disposables.append(lambda: unregister_control_builder(spec.type_name))
         self._disposables.append(lambda: CONTROL_CATALOG.pop(spec.type_name, None))
 
     def on_dispose(self, cleanup: Callable[[], None]) -> None:

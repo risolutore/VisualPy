@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
 import importlib.util
 import json
@@ -49,7 +50,7 @@ class PluginManager(QObject):
         self._state_file = state_file or (cfg_dir / "plugins_state.json")
         default_dirs = [
             Path.cwd() / "plugins",
-            Path(__file__).resolve().parents[4] / "plugins",
+            Path(__file__).resolve().parents[5] / "plugins",
             cfg_dir / "plugins",
         ]
         self._search_dirs = search_dirs if search_dirs is not None else default_dirs
@@ -133,6 +134,7 @@ class PluginManager(QObject):
         if rec is None or self._context_factory is None:
             return False
         rec.error = ""
+        ctx: StudioExtensionContext | None = None
         try:
             activate_fn, deactivate_fn = self._resolve_callable(rec.manifest)
             ctx = self._context_factory(plugin_id)
@@ -142,8 +144,9 @@ class PluginManager(QObject):
             rec.active = True
             return True
         except Exception as exc:  # noqa: BLE001 — Isolate faulty third-party plugin cleanly
-            rec.error = str(exc)
+            rec.error = str(exc) or type(exc).__name__
             rec.active = False
+            self._remove_contributions(plugin_id, ctx)
             return False
 
     def _deactivate_single(self, plugin_id: str) -> None:
@@ -155,13 +158,19 @@ class PluginManager(QObject):
                 rec.deactivate_fn()
             except Exception as exc:  # noqa: BLE001
                 rec.error = str(exc)
-        if rec.context is not None:
-            rec.context.dispose()
-        self.commands = {cid: c for cid, c in self.commands.items() if c.plugin_id != plugin_id}
-        self.sidebars = {sid: s for sid, s in self.sidebars.items() if s.plugin_id != plugin_id}
+        self._remove_contributions(plugin_id, rec.context)
         rec.context = None
         rec.deactivate_fn = None
         rec.active = False
+
+    def _remove_contributions(self, plugin_id: str, ctx: StudioExtensionContext | None) -> None:
+        if ctx is not None:
+            try:
+                ctx.dispose()
+            except Exception as exc:  # noqa: BLE001 — a faulty cleanup must not block Studio
+                self._records[plugin_id].error = str(exc)
+        self.commands = {cid: c for cid, c in self.commands.items() if c.plugin_id != plugin_id}
+        self.sidebars = {sid: s for sid, s in self.sidebars.items() if s.plugin_id != plugin_id}
 
     def _resolve_callable(
         self, manifest: PluginManifest

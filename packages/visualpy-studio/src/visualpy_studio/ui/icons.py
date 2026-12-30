@@ -55,6 +55,12 @@ _SVG_PATHS: dict[str, str] = {
     ),
     "send": '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
     # Controls
+    "ctrl_Panel": (
+        '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/>'
+        '<rect x="7" y="7" width="10" height="10" rx="1.5"/>'
+        '<line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/>'
+        '<line x1="3" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="21" y2="12"/>'
+    ),
     "ctrl_Column": '<rect x="5" y="3" width="14" height="5" rx="1"/><rect x="5" y="10" width="14" height="5" rx="1"/><rect x="5" y="17" width="14" height="4" rx="1"/>',
     "ctrl_Row": '<rect x="3" y="6" width="5" height="12" rx="1"/><rect x="10" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="4" height="12" rx="1"/>',
     "ctrl_Card": '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/>',

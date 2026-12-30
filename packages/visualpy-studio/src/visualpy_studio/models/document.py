@@ -8,9 +8,13 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
+from visualpy.fileio import atomic_write_text
+from visualpy.loader import is_reserved_control_id
 from visualpy.project import VisualPyProject
 from visualpy.schema import FormSchema, WidgetNode, is_valid_identifier
 from visualpy.stubgen import write_stub_for_script
+
+from visualpy_studio.models.guidelines import RelativeGuideResult, apply_guide_result_to_layout
 
 
 def _slugify_project_name(raw_name: str) -> str:
@@ -135,9 +139,12 @@ class FormDocument(QObject):
     # --- Project Lifecycle ---
 
     def new_scratch_form(self) -> None:
-        """Initialize an in-memory starter form when Studio launches without a folder."""
+        """Initialize an in-memory starter form with Smart Relative + Anchor root layout."""
         self.project = None
-        self.schema = FormSchema(name="MainWindow", title="My VisualPy App")
+        schema = FormSchema(name="MainWindow", title="My VisualPy App", width=640, height=480)
+        schema.root.layout.container_mode = "relative"
+        schema.root.layout.padding = 0
+        self.schema = schema
         self.selected_id = "root"
         self.undo_stack.clear()
         self._set_dirty(False)
@@ -159,20 +166,38 @@ class FormDocument(QObject):
             window_class=class_name,
             project_dir=proj_dir,
         )
+        if proj.manifest_path.exists() or proj.entry_script_path.exists():
+            raise FileExistsError(str(proj_dir))
         proj.save()
 
-        schema = FormSchema(name=class_name, title=proj.name)
+        schema = FormSchema(name=class_name, title=proj.name, width=640, height=480)
+        schema.root.layout.container_mode = "relative"
+        schema.root.layout.padding = 0
+        hig = schema.hig_profile()
+
         title_lbl = schema.create_node("Label", custom_id="lbl_welcome")
         title_lbl.props["text"] = f"Welcome to {proj.name}!"
         title_lbl.props["variant"] = "title"
+        title_lbl.layout.anchor_left = True
+        title_lbl.layout.anchor_right = True
+        title_lbl.layout.anchor_top = True
+        title_lbl.layout.margin_left = hig.window_margin
+        title_lbl.layout.margin_right = hig.window_margin
+        title_lbl.layout.margin_top = hig.window_margin
+
         btn = schema.create_node("Button", custom_id="btn_hello")
         btn.props["text"] = "Click Me"
         btn.props["variant"] = "primary"
+        btn.layout.anchor_left = True
+        btn.layout.anchor_top = True
+        btn.layout.margin_left = hig.window_margin
+        btn.layout.margin_top = hig.window_margin + 36 + hig.control_spacing
+
         schema.root.children.extend([title_lbl, btn])
         schema.save(proj.main_form_path)
 
         code = DEFAULT_CODE_TEMPLATE.format(class_name=class_name, form_file=form_file)
-        proj.entry_script_path.write_text(code, encoding="utf-8")
+        atomic_write_text(proj.entry_script_path, code)
         write_stub_for_script(proj.entry_script_path, schema, class_name=class_name)
 
         self.project = proj
@@ -213,7 +238,7 @@ class FormDocument(QObject):
         self.project.window_class = self.schema.name
         self.project.save()
         self.schema.save(self.project.main_form_path)
-        self.project.entry_script_path.write_text(code_text, encoding="utf-8")
+        atomic_write_text(self.project.entry_script_path, code_text)
         write_stub_for_script(
             self.project.entry_script_path,
             self.schema,
@@ -263,6 +288,11 @@ class FormDocument(QObject):
 
         parent, idx = parent_info
 
+        # Only pages can sit next to a page: anything else would be dropped by the runtime
+        if parent.type == "Tabs" and new_node.type != "Tab":
+            target.children.append(new_node)
+            return
+
         if zone == "before":
             parent.children.insert(idx, new_node)
         elif zone == "after":
@@ -281,6 +311,48 @@ class FormDocument(QObject):
             # Fallback: if target is not a container, place right after target
             parent.children.insert(idx + 1, new_node)
 
+    def _auto_place_in_relative_container(
+        self, draft: FormSchema, container: WidgetNode, new_node: WidgetNode
+    ) -> None:
+        """Place a double-clicked control cleanly without overlapping existing relative children."""
+        hig = draft.hig_profile()
+        margin = hig.window_margin if container.id == "root" else hig.container_margin
+        gap = hig.control_spacing
+
+        next_top = margin
+        for child in container.children:
+            if child.layout.anchor_top and not child.layout.anchor_bottom:
+                est_h = (
+                    child.layout.fixed_height
+                    if child.layout.height_mode == "fixed"
+                    else (140 if child.type in ("Table", "ListBox", "Card", "Column", "Panel", "Tabs") else 36)
+                )
+                next_top = max(next_top, child.layout.margin_top + est_h + gap)
+
+        max_h = max(120, draft.height - margin - 40)
+        if next_top > max_h:
+            next_top = margin + ((len(container.children) * 24) % max(48, max_h - margin))
+
+        lp = new_node.layout
+        lp.anchor_left = True
+        lp.anchor_top = True
+        lp.anchor_bottom = False
+        lp.anchor_h_center = False
+        lp.anchor_v_center = False
+        lp.margin_left = margin
+        lp.margin_right = margin
+        lp.margin_top = next_top
+        lp.margin_bottom = margin
+        lp.anchor_right = lp.width_mode == "fill"
+
+        if new_node.type in ("Row", "Column", "Card", "Panel", "Table", "ListBox", "Tabs"):
+            if lp.height_mode == "auto":
+                lp.height_mode = "fixed"
+                lp.fixed_height = 56 if new_node.type == "Row" else 140
+            elif lp.height_mode == "fill":
+                lp.height_mode = "fixed"
+                lp.fixed_height = 160
+
     def add_control(
         self,
         control_type: str,
@@ -292,6 +364,24 @@ class FormDocument(QObject):
         new_node = draft.create_node(control_type)
         effective_target = target_id or self.selected_id
         target_node = draft.find_node(effective_target) or draft.root
+
+        if target_node.is_relative_container and zone == "into":
+            self._auto_place_in_relative_container(draft, target_node, new_node)
+            target_node.children.append(new_node)
+            self._commit(f"Add {control_type}", draft, select_id=new_node.id)
+            return new_node.id
+
+        # If a non-container child inside a relative container is selected and user double-clicks
+        # in the toolbox (zone="into"), add as a sibling inside that same relative container
+        if zone == "into" and not target_node.is_container:
+            parent_info = draft.find_parent(target_node.id)
+            if parent_info is not None and parent_info[0].is_relative_container:
+                parent_rel = parent_info[0]
+                self._auto_place_in_relative_container(draft, parent_rel, new_node)
+                parent_rel.children.append(new_node)
+                self._commit(f"Add {control_type}", draft, select_id=new_node.id)
+                return new_node.id
+
         effective_zone = zone
         if effective_zone == "into" and not target_node.is_container:
             effective_zone = "after"
@@ -299,6 +389,96 @@ class FormDocument(QObject):
         self._place_node_at_zone(draft, new_node, target_node.id, effective_zone)
         self._commit(f"Add {control_type}", draft, select_id=new_node.id)
         return new_node.id
+
+    def add_control_relative(
+        self,
+        control_type: str,
+        container_id: str,
+        guide: RelativeGuideResult,
+    ) -> str:
+        """Drop a new control at an exact snapped relative position inside a relative container."""
+        draft = self.schema.clone()
+        container = draft.find_node(container_id)
+        if container is None or not container.is_relative_container:
+            container = draft.root
+        new_node = draft.create_node(control_type)
+        # Set initial dimensions from snapped drop preview for containers/resizable controls
+        if new_node.layout.width_mode == "fixed":
+            new_node.layout.fixed_width = max(24, guide.snapped_rect.width())
+        if new_node.layout.height_mode == "fixed":
+            new_node.layout.fixed_height = max(24, guide.snapped_rect.height())
+        if (
+            new_node.type in ("Row", "Column", "Card", "Tabs", "Table", "ListBox")
+            and new_node.layout.height_mode != "fixed"
+        ):
+            new_node.layout.height_mode = "fixed"
+            new_node.layout.fixed_height = max(36, guide.snapped_rect.height())
+        apply_guide_result_to_layout(
+            new_node.layout, guide, preserve_stretch=False, is_new_drop=True, resized=False
+        )
+        container.children.append(new_node)
+        self._commit(f"Add {control_type}", draft, select_id=new_node.id)
+        return new_node.id
+
+    def move_control_relative(
+        self,
+        dragged_id: str,
+        container_id: str,
+        guide: RelativeGuideResult,
+        *,
+        resized: bool = False,
+    ) -> bool:
+        """Move or resize a control inside (or into) a relative container with smart anchoring."""
+        if dragged_id == "root" or dragged_id == container_id:
+            return False
+        draft = self.schema.clone()
+        dragged = draft.find_node(dragged_id)
+        container = draft.find_node(container_id)
+        if dragged is None or container is None or not container.is_relative_container:
+            return False
+        if any(desc.id == container_id for desc in draft.iter_nodes(dragged)):
+            return False
+
+        old_parent_info = draft.find_parent(dragged_id)
+        if old_parent_info is None:
+            return False
+        old_parent, old_idx = old_parent_info
+        same_parent = old_parent.id == container.id
+
+        if not same_parent:
+            old_parent.children.pop(old_idx)
+            container.children.append(dragged)
+
+        apply_guide_result_to_layout(
+            dragged.layout,
+            guide,
+            preserve_stretch=same_parent and not resized,
+            is_new_drop=False,
+            resized=resized,
+        )
+        self._cleanup_singleton_rows(draft.root)
+        action_label = f"Resize {dragged_id}" if resized else f"Move {dragged_id}"
+        self._commit(action_label, draft, select_id=dragged_id)
+        return True
+
+    def update_control_layout_batch(
+        self,
+        node_id: str,
+        updates: dict[str, Any],
+        description: str | None = None,
+    ) -> None:
+        """Atomically update multiple LayoutProps fields in a single undo step."""
+        draft = self.schema.clone()
+        node = draft.find_node(node_id)
+        if node is None:
+            return
+        changed = False
+        for key, value in updates.items():
+            if hasattr(node.layout, key) and getattr(node.layout, key) != value:
+                setattr(node.layout, key, value)
+                changed = True
+        if changed:
+            self._commit(description or f"Layout {node_id}", draft, select_id=node_id)
 
     def move_control(self, dragged_id: str, target_id: str, zone: str) -> bool:
         """Move an existing control to a new smart drop zone on the canvas."""
@@ -325,11 +505,15 @@ class FormDocument(QObject):
         return True
 
     def _cleanup_singleton_rows(self, container: WidgetNode) -> None:
-        """Remove empty auto-rows left behind after moving children out."""
+        """Remove empty auto-rows left behind in flow containers (preserve explicit relative rows)."""
         cleaned: list[WidgetNode] = []
         for child in container.children:
             self._cleanup_singleton_rows(child)
-            if child.type == "Row" and len(child.children) == 0:
+            if (
+                not container.is_relative_container
+                and child.type == "Row"
+                and len(child.children) == 0
+            ):
                 continue
             cleaned.append(child)
         container.children = cleaned
@@ -367,6 +551,8 @@ class FormDocument(QObject):
             return False
         if not is_valid_identifier(candidate) or candidate in self.schema.all_ids():
             return False
+        if is_reserved_control_id(candidate):
+            return False
         draft = self.schema.clone()
         node = draft.find_node(old_id)
         if node is None:
@@ -392,19 +578,17 @@ class FormDocument(QObject):
         self._commit(f"Layout {node_id}.{key}", draft, select_id=node_id)
 
     def bind_event(self, node_id: str, event_name: str, handler_name: str) -> None:
-        node = self.schema.find_node(node_id)
-        if node is None:
-            return
+        """Bind (or unbind, with an empty name) a handler as a regular undoable change."""
         clean = handler_name.strip()
+        draft = self.schema.clone()
+        node = draft.find_node(node_id)
+        if node is None or node.events.get(event_name, "") == clean:
+            return
         if clean:
-            if node.events.get(event_name) == clean:
-                return
             node.events[event_name] = clean
         else:
-            if event_name not in node.events:
-                return
-            node.events.pop(event_name, None)
-        self._set_dirty(True)
+            node.events.pop(event_name)
+        self._commit(f"Event {node_id}.{event_name}", draft, select_id=node_id)
         self.events_changed.emit(node_id)
 
     def update_window_meta(
@@ -415,6 +599,7 @@ class FormDocument(QObject):
         width: int | None = None,
         height: int | None = None,
         theme: str | None = None,
+        target_os: str | None = None,
     ) -> None:
         draft = self.schema.clone()
         changed = False
@@ -432,6 +617,9 @@ class FormDocument(QObject):
             changed = True
         if theme is not None and draft.theme != theme:
             draft.theme = theme
+            changed = True
+        if target_os is not None and draft.target_os != target_os:
+            draft.target_os = target_os
             changed = True
         if changed:
             self._commit("Update Window Settings", draft, select_id=self.selected_id)

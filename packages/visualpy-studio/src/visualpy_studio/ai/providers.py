@@ -38,7 +38,7 @@ PROVIDER_PRESETS: dict[str, ProviderPreset] = {
     "anthropic": ProviderPreset(
         id="anthropic",
         label="Anthropic Claude API",
-        default_model="claude-3-5-sonnet-latest",
+        default_model="claude-sonnet-5-6",
         default_base_url="https://api.anthropic.com",
         requires_api_key=True,
     ),
@@ -122,7 +122,7 @@ def query_ai_provider(
     settings: AISettings,
     user_prompt: str,
     project_context: str = "",
-    timeout_sec: int = 45,
+    timeout_sec: int = 120,
 ) -> str:
     """Send a single-turn contextual query to the user's configured AI provider."""
     full_user_msg = (
@@ -207,12 +207,14 @@ def _call_anthropic(settings: AISettings, system_prompt: str, user_msg: str, tim
     }
     payload: dict[str, object] = {
         "model": settings.model.strip(),
-        "max_tokens": 2048,
+        "max_tokens": 16000,  # Includes the tokens the model spends thinking
         "system": system_prompt,
         "messages": [{"role": "user", "content": user_msg}],
     }
     data = _post_json(url, payload, headers, timeout)
     content = data.get("content", [])
-    if isinstance(content, list) and content:
-        return "".join(str(block.get("text", "")) for block in content).strip()
+    if isinstance(content, list):
+        answer = "".join(str(block.get("text", "")) for block in content).strip()
+        if answer:
+            return answer
     return str(data)

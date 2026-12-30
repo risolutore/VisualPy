@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QStyleOptionSlider,
     QWidget,
 )
+from visualpy.hig import get_hig_profile
 from visualpy_studio.ai import (
     AISettings,
     ProviderPreset,
@@ -22,7 +23,7 @@ from visualpy_studio.ai import (
 )
 from visualpy_studio.editor import ensure_event_handler
 from visualpy_studio.i18n import i18n, t
-from visualpy_studio.models import FormDocument
+from visualpy_studio.models import FormDocument, compute_relative_guides
 from visualpy_studio.plugins import PluginManager
 from visualpy_studio.runner import build_nuitka_command
 from visualpy_studio.studio_window import StudioMainWindow
@@ -251,3 +252,119 @@ def test_studio_modern_ui_plugins_activity_bar_and_header(qtbot, tmp_path: Path)
     studio._on_canvas_double_click("btn_add")
     assert studio._view_mode == "split"
     assert "on_btn_add_click" in studio.code_editor.toPlainText()
+
+
+def test_hig_guidelines_snap_and_green_match_across_os() -> None:
+    container = QRect(0, 0, 640, 480)
+
+    # 1. Windows 11 (16px window margin, 8px control spacing)
+    win_hig = get_hig_profile("windows")
+    # Dragging close to right+bottom HIG margin (dist_right=19, dist_bottom=13) -> snaps to 16px & GREEN!
+    proposed_win = QRect(640 - 100 - 19, 480 - 36 - 13, 100, 36)
+    res_win = compute_relative_guides(proposed_win, container, win_hig, is_window_root=True)
+    assert res_win.dist_right == 16
+    assert res_win.dist_bottom == 16
+    assert res_win.hig_right is True
+    assert res_win.hig_bottom is True
+    assert res_win.hig_left is False
+    right_line = next(ln for ln in res_win.lines if ln.side == "right")
+    left_line = next(ln for ln in res_win.lines if ln.side == "left")
+    assert right_line.is_hig_match is True and right_line.kind == "hig_edge"
+    assert left_line.is_hig_match is False and left_line.kind == "edge"
+
+    # Moving away from HIG margin turns line back to standard non-HIG color
+    res_std = compute_relative_guides(QRect(120, 100, 100, 36), container, win_hig, is_window_root=True)
+    assert res_std.hig_left is False and res_std.hig_right is False
+    assert all(not ln.is_hig_match for ln in res_std.lines if ln.side in ("left", "right", "top", "bottom"))
+
+    # 2. macOS (20px window margin, 12px spacing)
+    mac_hig = get_hig_profile("macos")
+    proposed_mac = QRect(640 - 100 - 22, 18, 100, 36)
+    res_mac = compute_relative_guides(proposed_mac, container, mac_hig, is_window_root=True)
+    assert res_mac.dist_right == 20 and res_mac.hig_right is True
+    assert res_mac.dist_top == 20 and res_mac.hig_top is True
+
+    # 3. Linux GNOME (18px window margin, 6px spacing)
+    linux_hig = get_hig_profile("linux")
+    proposed_lin = QRect(20, 480 - 36 - 16, 100, 36)
+    res_lin = compute_relative_guides(proposed_lin, container, linux_hig, is_window_root=True)
+    assert res_lin.dist_left == 18 and res_lin.hig_left is True
+    assert res_lin.dist_bottom == 18 and res_lin.hig_bottom is True
+
+    # 4. Sibling HIG spacing snap (8px on Windows 11)
+    sibling = QRect(16, 16, 100, 36)
+    near_sib = QRect(16 + 100 + 10, 16, 100, 36)  # 10px gap -> snaps to 8px!
+    res_sib = compute_relative_guides(
+        near_sib, container, win_hig, is_window_root=True, sibling_rects=[sibling]
+    )
+    assert res_sib.snapped_rect.left() == sibling.right() + 1 + 8
+    assert any(ln.kind == "hig_spacing" and ln.is_hig_match for ln in res_sib.lines)
+
+    # 5. Alt disables snapping, yet exact HIG distance still highlights GREEN
+    exact_16 = QRect(640 - 100 - 16, 100, 100, 36)
+    res_nosnap = compute_relative_guides(
+        exact_16, container, win_hig, is_window_root=True, snap_enabled=False
+    )
+    assert res_nosnap.dist_right == 16 and res_nosnap.hig_right is True
+
+
+def test_studio_scratch_relative_canvas_row_drop_and_selection_accuracy(qtbot, tmp_path: Path) -> None:
+    pm = PluginManager(search_dirs=[], state_file=tmp_path / "plugins_state.json")
+    studio = StudioMainWindow(initial_project=None, plugin_manager=pm)
+    qtbot.addWidget(studio)
+    studio.resize(1280, 800)
+    studio.show()
+    qtbot.wait(40)
+
+    # Scratch form starts in Smart Relative mode!
+    assert studio.document.schema.root.is_relative_container is True
+    studio.document.update_window_meta(target_os="windows")
+
+    # Drop a Button at the bottom-right hitting Windows 11 HIG margin (16px)
+    container_rect = studio.canvas._container_inner_rect_in_surface("root")
+    hig = studio.document.schema.hig_profile()
+    guide = compute_relative_guides(
+        QRect(container_rect.width() - 104 - 18, container_rect.height() - 34 - 15, 104, 34),
+        container_rect,
+        hig,
+        is_window_root=True,
+    )
+    btn_id = studio.document.add_control_relative("Button", "root", guide)
+    qtbot.wait(40)
+
+    btn_node = studio.document.schema.find_node(btn_id)
+    assert btn_node is not None
+    assert btn_node.layout.anchor_right is True
+    assert btn_node.layout.anchor_bottom is True
+    assert btn_node.layout.margin_right == 16
+    assert btn_node.layout.margin_bottom == 16
+
+    # Verify selection overlay tightly matches the real rendered button (NOT a giant 640x480 box!)
+    live_btn = studio.canvas._live_controls[btn_id].qt_widget
+    sel_rect = studio.canvas._surface.overlay.selection_rect
+    assert sel_rect is not None
+    assert abs(sel_rect.width() - live_btn.width()) <= 2
+    assert abs(sel_rect.height() - live_btn.height()) <= 2
+    assert sel_rect.width() < 200 and sel_rect.height() < 80
+
+    # Drop a Row at the bottom-left and add 2 buttons inside it
+    row_guide = compute_relative_guides(
+        QRect(16, container_rect.height() - 54 - 64, 360, 54),
+        container_rect,
+        hig,
+        is_window_root=True,
+    )
+    row_id = studio.document.add_control_relative("Row", "root", row_guide)
+    b1 = studio.document.add_control("Button", target_id=row_id, zone="into")
+    b2 = studio.document.add_control("Button", target_id=row_id, zone="into")
+    qtbot.wait(40)
+
+    row_node = studio.document.schema.find_node(row_id)
+    assert row_node is not None
+    assert [c.id for c in row_node.children] == [b1, b2]
+
+    # Undo/Redo works cleanly for relative placements
+    studio.document.undo_stack.undo()
+    assert studio.document.schema.find_node(b2) is None
+    studio.document.undo_stack.redo()
+    assert studio.document.schema.find_node(b2) is not None

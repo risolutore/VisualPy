@@ -1,0 +1,146 @@
+# VisualPy: checklist e memoria condivisa
+
+> **Regola:** questo file si aggiorna **a ogni modifica del progetto**, nella stessa sessione in cui avviene.
+> Si spunta la voce, si aggiunge una riga al [registro](#registro-delle-modifiche) e si annotano le decisioni prese.
+> Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
+
+**Ultimo aggiornamento:** 30 dicembre 2026
+**Stato:** 44 test su 44 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+
+Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
+
+---
+
+## 1. Decisioni che servono da Vincenzo
+
+- [ ] **D1. Editor di codice.** Raccomandazione: tenere PySide6 e il canvas, sostituire solo il componente editor con Monaco. Dettagli nella [sezione 3](#3-valutazione-delleditor).
+- [ ] **D2. Git.** La cartella non è un repository. Raccomandazione: `git init`, un primo commit di questo stato, poi GitHub quando vuoi renderlo pubblico.
+- [ ] **D3. Rinomina dei controlli.** Quando un controllo cambia nome, l'IDE deve aggiornare da solo il codice Python? Raccomandazione: sì, mostrando prima un'anteprima.
+- [ ] **D4. Plugin nelle app generate.** I controlli forniti dai plugin devono funzionare anche nell'eseguibile finale, o solo nell'IDE? Raccomandazione: anche nell'eseguibile.
+
+## 2. Correzioni completate (30 dicembre 2026)
+
+I comportamenti principali sono coperti da `tests/test_regressions.py`; non ogni singola voce ha un test dedicato.
+
+### Perdita di dati
+- [x] Chiudere, aprire o creare un progetto chiede se salvare le modifiche; prima andavano perse senza avviso.
+- [x] Il titolo mostra `*` anche quando cambia solo il codice, non solo il form.
+- [x] "Nuovo progetto" e il primo salvataggio non sovrascrivono più una cartella che contiene già un progetto.
+- [x] I file vengono scritti in modo atomico: un'interruzione non lascia file a metà.
+- [x] `visualpy.toml` conserva commenti e chiavi aggiuntive se i valori non cambiano, e gestisce virgolette e backslash. Se un valore cambia, il file viene ancora riscritto (vedi 4.2).
+- [x] L'inserimento di un evento non cancella più la cronologia di annullamento dell'editor.
+
+### Generazione del codice
+- [x] Il doppio clic su un controllo non altera più un file con errori di sintassi: indica la riga da correggere.
+- [x] L'import di `on_event` viene aggiunto correttamente anche con import multilinea, commentati, con alias o con `*`.
+- [x] L'indentazione della classe viene rispettata e il risultato è sempre ricontrollato.
+
+### Runtime
+- [x] Gli eventi dei controlli aggiunti da codice con `add()` vengono collegati, anche se annidati.
+- [x] Handler orfani, eventi inesistenti e nomi riservati producono un avviso.
+- [x] La cartella dei dati nelle app compilate segue la documentazione Nuitka. *Verificato con test simulati, non con un eseguibile reale.*
+- [x] `Spacer` conserva la propria dimensione.
+
+### Designer e inspector
+- [x] Il collegamento di un evento si può annullare.
+- [x] I campi numerici confermano il valore a fine digitazione e non a ogni tasto.
+- [x] Le righe delle tabelle si modificano come `a, b; c, d` e restano una lista.
+- [x] Un controllo trascinato accanto a una scheda finisce dentro la scheda invece di sparire.
+- [x] Tab e Shift+Tab indentano e deindentano la selezione; prima Tab la cancellava.
+- [x] I colori del form sul canvas non dipendono più dal tema dello Studio: con lo Studio scuro le etichette erano illeggibili e l'anteprima scura non aveva effetto sui controlli.
+
+### Esecuzione, compilazione, plugin, AI
+- [x] Accenti e simboli sono corretti nella console anche su Windows.
+- [x] Se il processo non parte, la console lo segnala e i pulsanti tornano attivi.
+- [x] Se il salvataggio fallisce, l'app non viene avviata con il codice vecchio.
+- [x] Chiudere la finestra di compilazione durante una build chiede conferma e ferma il processo. *Senza test dedicato.*
+- [x] Un progetto non valido all'avvio mostra l'errore e non blocca l'IDE.
+- [x] I controlli dei plugin si vedono nel canvas; disattivando un plugin spariscono pannelli e comandi.
+- [x] I widget distrutti non ricevono più il cambio di lingua (causava eccezioni).
+- [x] Il modello Anthropic predefinito, ritirato, è stato sostituito; una richiesta lenta non può più causare un crash in chiusura. *Nessuna chiamata reale ai provider: servono le tue chiavi.*
+
+## 3. Valutazione dell'editor
+
+**Raccomandazione: restare su PySide6 e integrare Monaco, l'editor di VS Code, al posto dell'editor scritto a mano.** Non riscrivere in Rust/Tauri adesso.
+
+Il valore di VisualPy è il designer visuale, e il canvas mostra controlli Qt **veri**: ciò che si disegna è ciò che l'app mostrerà. Con Tauri l'interfaccia è una pagina web, quindi il canvas andrebbe riscritto come imitazione dei controlli Qt e Python diventerebbe un processo separato da gestire. È la parte più costosa del progetto, e non migliorerebbe le app generate.
+
+| Opzione | Vantaggi | Limiti | Giudizio |
+|---|---|---|---|
+| **Monaco in QtWebEngine** | Esperienza VS Code, multi-cursore, minimappa; QtWebEngine è già installato con PySide6 | Aggiunge Chromium al peso dell'IDE (non alle app generate); serve un ponte JavaScript | **Consigliata** |
+| [pyside6-scintilla](https://pypi.org/project/pyside6-scintilla) | Nativo e leggero, licenza MIT | Progetto giovane; aspetto meno moderno; Linux solo x86_64 | Riserva |
+| [QScintilla](https://riverbankcomputing.com/software/qscintilla/intro) | Maturo | GPL o commerciale e solo PyQt: incompatibile con le scelte attuali | Scartata |
+| [Eclipse Theia](https://theia-ide.org/docs/faq) | IDE completo e aperto | Applicazione TypeScript: il designer andrebbe rifatto | Scartata per ora |
+| [Estensione VS Code](https://code.visualstudio.com/api/extension-guides/custom-editors) | Raggiunge chi usa già VS Code | Gli editor personalizzati sono pagine web, niente widget Qt vivi | Possibile in futuro |
+| Rust + [Tauri](https://v2.tauri.app/develop/sidecar) | Guscio leggero e moderno | Riscrittura quasi totale; Python come processo esterno; nessuna soluzione trovata per ospitare widget Qt | Sconsigliata ora |
+
+L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebbe da strumenti esistenti tramite LSP: [basedpyright](https://github.com/DetachHead/basedpyright) e il [server di Ruff](https://docs.astral.sh/ruff/editors).
+
+*Da verificare nel prototipo:* licenza esatta della versione di Monaco inclusa, tempo di avvio, memoria, scorciatoie e accenti su Linux e macOS. Il pacchetto [monaco-qt](https://pypi.org/project/monaco-qt) espone poche funzioni e la sua licenza non è stata trovata: meglio un ponte proprio.
+
+## 4. Roadmap
+
+### 4.1 Fase 0: fondamenta
+- [ ] **P0** Repository git e primo commit (dipende da D2).
+- [ ] **P0** CI su Windows, Linux e macOS con test e Ruff.
+- [ ] **P0** Compilazione Nuitka reale dell'esempio su ognuno dei tre sistemi. Non esiste compilazione incrociata: ogni sistema produce il proprio eseguibile.
+- [ ] **P1** Formattazione uniforme (`ruff format`): 7 file da allineare, in un commit separato.
+- [ ] **P1** Controllo dei tipi in CI.
+
+### 4.2 Fase 1: affidabilità
+- [ ] **P0** Rinominare un controllo o la classe aggiorna anche il codice Python (dipende da D3). Oggi gli eventi restano scollegati e il runtime avvisa soltanto.
+- [ ] **P1** Rilevare i file modificati da un altro programma prima di sovrascriverli.
+- [ ] **P1** Conservare i commenti di `visualpy.toml` anche quando un valore cambia.
+- [ ] **P1** Chiavi AI nel portachiavi del sistema; oggi sono in chiaro su disco.
+- [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli.
+- [ ] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile.
+- [ ] **P2** Verificare i modelli predefiniti di Gemini e OpenAI.
+
+### 4.3 Fase 2: editor moderno (dipende da D1)
+- [ ] **P1** Interfaccia comune dell'editor, così il componente è sostituibile.
+- [ ] **P1** Prototipo Monaco con misure di avvio e memoria, poi conferma o passaggio alla riserva.
+- [ ] **P1** Completamento ed errori tramite LSP. Da provare: il file `.pyi` accanto a `main.py` potrebbe non aiutare dentro `main.py` stesso; alternativa, una classe base generata.
+- [ ] **P2** Rimuovere il vecchio editor, che colora male `#` nelle stringhe e le triple virgolette.
+
+### 4.4 Fase 3: RAD completo
+- [ ] **P1** Più finestre per progetto, finestre di dialogo e menu.
+- [ ] **P1** Debugger con punti di interruzione.
+- [ ] **P1** Controlli dei plugin anche nelle app generate (dipende da D4).
+- [ ] **P2** Altri controlli: immagine, data, albero, area di testo; collegamento a dati.
+- [ ] **P2** Copia, incolla e selezione multipla nel designer.
+- [ ] **P2** Editor dedicato per liste e tabelle: oggi un valore non può contenere virgole.
+
+### 4.5 Fase 4: distribuzione
+- [ ] **P1** Installer dell'IDE e delle app generate; firma del codice su Windows e macOS.
+- [ ] **P2** Icona dell'app su macOS.
+- [ ] **P2** Documentazione, guida per chi contribuisce, pubblicazione su PyPI.
+
+### 4.6 Rifiniture
+- [ ] **P2** `--theme light` non seleziona la voce corrispondente nel menu.
+- [ ] **P2** L'inspector può richiedere lo scorrimento orizzontale con etichette lunghe.
+- [ ] **P2** L'inspector viene ricostruito a ogni modifica: aggiornare solo i campi cambiati.
+- [ ] **P2** `ListBox` emette `select` anche quando si sostituiscono gli elementi da codice.
+
+## 5. Metodo di lavoro
+
+**Rami:** `main` sempre funzionante; un ramo breve per ogni voce (`fix/…`, `feat/…`), unito solo con CI verde.
+
+**Test:** ogni difetto corretto riceve prima un test che fallisce. Runtime e modello con test unitari, IDE con `pytest-qt` senza schermo, eseguibili con una build reale per sistema prima di ogni rilascio.
+
+```bash
+uv run pytest
+uv run ruff check .
+```
+
+**Colli di bottiglia**
+1. Compilazione Nuitka: lenta, serve un compilatore C, e va fatta su ogni sistema operativo.
+2. Sincronia tra designer e codice Python: è il punto più delicato di un RAD.
+3. Peso di Qt negli eseguibili, da misurare con le prime build.
+4. Firma e notarizzazione su macOS, che richiedono un account Apple a pagamento.
+
+## Registro delle modifiche
+
+| Data | Modifica | Verifica |
+|---|---|---|
+| 30/12/2026 | Analisi del codice, correzioni della sezione 2, 28 nuovi casi di test, valutazione dell'editor, creazione di questo documento | 42 test superati, Ruff pulito, Studio ed esempio avviati senza schermo su Windows |
+| 30/12/2026 | Colori del form sul canvas indipendenti dal tema dello Studio | 44 test superati, schermate confrontate con Studio chiaro e scuro |

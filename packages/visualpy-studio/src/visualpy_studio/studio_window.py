@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -22,11 +23,16 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from visualpy.hig import OS_HIG_PROFILES
 from visualpy.schema import CONTROL_CATALOG
 
 from visualpy_studio.ai import AIAssistantSidebarPanel
 from visualpy_studio.canvas import SmartDesignCanvas
-from visualpy_studio.editor import PythonCodeEditor, ensure_event_handler
+from visualpy_studio.editor import (
+    HandlerInsertionError,
+    PythonCodeEditor,
+    ensure_event_handler,
+)
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.inspector import PropertyAndEventInspector
 from visualpy_studio.models import FormDocument
@@ -72,7 +78,7 @@ class StudioMainWindow(QMainWindow):
         self.console = OutputConsolePanel()
 
         self._activity_buttons: dict[str, QToolButton] = {}
-        self._sidebar_indices: dict[str, int] = {}
+        self._sidebar_widgets: dict[str, QWidget] = {}
 
         self._build_menus()
         self._build_layout()
@@ -81,9 +87,11 @@ class StudioMainWindow(QMainWindow):
 
         self.retranslate_ui()
 
-        if initial_project is not None and initial_project.exists():
-            self.open_project_path(initial_project)
-        else:
+        startup_error = self._load_project(initial_project) if initial_project else None
+        if startup_error is not None:
+            # No modal here: it would open behind the always-on-top splash screen
+            self.console.append_text(startup_error + "\n")
+        if self.document.project is None:
             self.document.new_scratch_form()
             self.code_editor.setPlainText(
                 DEFAULT_CODE_TEMPLATE.format(
@@ -184,6 +192,29 @@ class StudioMainWindow(QMainWindow):
         self._menu_canvas_theme.addActions(
             [self._act_canvas_light, self._act_canvas_dark, self._act_canvas_system]
         )
+
+        # OS HIG Target Margins submenu
+        self._menu_hig_os = self._menu_view.addMenu("")
+        hig_group = QActionGroup(self)
+        self._hig_actions: dict[str, QAction] = {}
+        act_hig_auto = QAction("", self, checkable=True)
+        hig_group.addAction(act_hig_auto)
+        act_hig_auto.triggered.connect(lambda: self.document.update_window_meta(target_os="auto"))
+        self._menu_hig_os.addAction(act_hig_auto)
+        self._hig_actions["auto"] = act_hig_auto
+        for os_id, prof in OS_HIG_PROFILES.items():
+            act = QAction(
+                f"{prof.label} ({prof.window_margin}px / {prof.control_spacing}px)",
+                self,
+                checkable=True,
+            )
+            hig_group.addAction(act)
+            act.triggered.connect(
+                lambda _c=False, oid=os_id: self.document.update_window_meta(target_os=oid)
+            )
+            self._menu_hig_os.addAction(act)
+            self._hig_actions[os_id] = act
+        act_hig_auto.setChecked(True)
 
         self._menu_lang = self._menu_view.addMenu("")
         lang_group = QActionGroup(self)
@@ -368,8 +399,8 @@ class StudioMainWindow(QMainWindow):
     def _add_activity_panel(
         self, panel_id: str, icon_name: str, widget: QWidget, tooltip: str = ""
     ) -> None:
-        idx = self._left_stack.addWidget(widget)
-        self._sidebar_indices[panel_id] = idx
+        self._left_stack.addWidget(widget)
+        self._sidebar_widgets[panel_id] = widget
 
         btn = QToolButton()
         btn.setCheckable(True)
@@ -388,8 +419,8 @@ class StudioMainWindow(QMainWindow):
         self._activity_buttons[panel_id] = btn
 
     def _on_activity_clicked(self, panel_id: str) -> None:
-        idx = self._sidebar_indices.get(panel_id, 0)
-        if self._left_stack.isVisible() and self._left_stack.currentIndex() == idx:
+        widget = self._sidebar_widgets.get(panel_id)
+        if self._left_stack.isVisible() and self._left_stack.currentWidget() is widget:
             # Clicking active icon collapses sidebar (exact VS Code behavior)
             self._left_stack.setVisible(False)
             self._activity_buttons[panel_id].setChecked(False)
@@ -397,11 +428,11 @@ class StudioMainWindow(QMainWindow):
             self.switch_sidebar(panel_id)
 
     def switch_sidebar(self, panel_id: str) -> None:
-        idx = self._sidebar_indices.get(panel_id)
-        if idx is None:
+        widget = self._sidebar_widgets.get(panel_id)
+        if widget is None:
             return
         self._left_stack.setVisible(True)
-        self._left_stack.setCurrentIndex(idx)
+        self._left_stack.setCurrentWidget(widget)
         for pid, btn in self._activity_buttons.items():
             active = pid == panel_id
             btn.setChecked(active)
@@ -414,7 +445,7 @@ class StudioMainWindow(QMainWindow):
                 plugin_id=plugin_id,
                 document=self.document,
                 _get_code=self.code_editor.toPlainText,
-                _set_code=self.code_editor.setPlainText,
+                _set_code=self.code_editor.replace_code,
                 _log_console=self.console.append_text,
                 _on_register_command=self._register_plugin_command,
                 _on_register_sidebar=self._register_plugin_sidebar,
@@ -422,6 +453,7 @@ class StudioMainWindow(QMainWindow):
 
         self.plugin_manager.bind_host(make_ctx)
         self.plugin_manager.plugins_changed.connect(self._rebuild_plugins_menu)
+        self.plugin_manager.plugins_changed.connect(self._remove_stale_sidebars)
         self.plugin_manager.discover()
         self.plugin_manager.activate_enabled_plugins()
 
@@ -431,11 +463,25 @@ class StudioMainWindow(QMainWindow):
 
     def _register_plugin_sidebar(self, contrib: SidebarContribution) -> None:
         self.plugin_manager.sidebars[contrib.panel_id] = contrib
-        if contrib.panel_id not in self._sidebar_indices:
+        if contrib.panel_id not in self._sidebar_widgets:
             panel_widget = contrib.widget_factory()
             self._add_activity_panel(
                 contrib.panel_id, contrib.icon_name, panel_widget, tooltip=contrib.title
             )
+
+    def _remove_stale_sidebars(self) -> None:
+        """Drop panels whose plugin was disabled or failed, and redraw the form without it."""
+        active = {"components", "plugins", "ai", *self.plugin_manager.sidebars}
+        for panel_id in [pid for pid in self._sidebar_widgets if pid not in active]:
+            widget = self._sidebar_widgets.pop(panel_id)
+            if self._left_stack.currentWidget() is widget:
+                self.switch_sidebar("components")
+            self._left_stack.removeWidget(widget)
+            widget.deleteLater()
+            button = self._activity_buttons.pop(panel_id)
+            self._activity_layout.removeWidget(button)
+            button.deleteLater()
+        self.canvas.schedule_rebuild()
 
     def _rebuild_plugins_menu(self) -> None:
         self._menu_plugins.clear()
@@ -462,19 +508,24 @@ class StudioMainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             apply_studio_ide_theme(app, dark=dark)
+            self.canvas.schedule_rebuild()  # The new stylesheet repainted the form too
 
     def _connect_signals(self) -> None:
         self.canvas.control_double_clicked.connect(self._on_canvas_double_click)
         self.inspector.edit_event_requested.connect(self.jump_to_or_create_event)
         self.document.schema_changed.connect(self._sync_editor_completions)
+        self.document.schema_changed.connect(self._sync_hig_menu_selection)
         self.document.project_changed.connect(self._update_window_title)
         self.document.dirty_changed.connect(lambda _d: self._update_window_title())
+        self.code_editor.document().modificationChanged.connect(
+            lambda _m: self._update_window_title()
+        )
 
         self.runner.output_received.connect(self.console.append_text)
         self.runner.started.connect(self._on_runner_started)
         self.runner.finished.connect(self._on_runner_finished)
 
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
 
     def _set_language(self, lang: str) -> None:
         i18n.language = lang
@@ -490,6 +541,8 @@ class StudioMainWindow(QMainWindow):
         self._menu_run.setTitle(t("menu.run"))
         self._menu_ide_theme.setTitle(t("menu.ide_theme"))
         self._menu_canvas_theme.setTitle(t("menu.theme_preview"))
+        self._menu_hig_os.setTitle(t("menu.hig_os"))
+        self._hig_actions["auto"].setText(t("menu.hig_auto"))
         self._menu_lang.setTitle(t("menu.language"))
 
         self._act_new.setText(t("menu.new_project"))
@@ -535,7 +588,7 @@ class StudioMainWindow(QMainWindow):
         proj_name = (
             self.document.project.name if self.document.project else self.document.schema.title
         )
-        star = " *" if self.document.is_dirty else ""
+        star = " *" if self.has_unsaved_changes() else ""
         self.setWindowTitle(f"{t('app.title')} — {proj_name}{star}")
 
     def _apply_view_mode(self, mode: str) -> None:
@@ -560,6 +613,12 @@ class StudioMainWindow(QMainWindow):
     def _sync_editor_completions(self) -> None:
         self.code_editor.set_control_completions(sorted(self.document.schema.all_ids()))
 
+    def _sync_hig_menu_selection(self) -> None:
+        target_os = self.document.schema.target_os
+        act = self._hig_actions.get(target_os) or self._hig_actions.get("auto")
+        if act is not None:
+            act.setChecked(True)
+
     # --- Round-trip Double Click -> Python Event Handler ---
 
     def _on_canvas_double_click(self, control_id: str) -> None:
@@ -579,16 +638,25 @@ class StudioMainWindow(QMainWindow):
             return
         preferred = node.events.get(event_name)
         current_code = self.code_editor.toPlainText()
-        updated_code, target_line, handler_name = ensure_event_handler(
-            source_code=current_code,
-            class_name=self.document.schema.name,
-            control_id=control_id,
-            event_name=event_name,
-            preferred_handler_name=preferred,
-        )
+        try:
+            updated_code, target_line, handler_name = ensure_event_handler(
+                source_code=current_code,
+                class_name=self.document.schema.name,
+                control_id=control_id,
+                event_name=event_name,
+                preferred_handler_name=preferred,
+            )
+        except HandlerInsertionError as exc:
+            message = t("status.invalid_code", line=exc.line, error=str(exc))
+            self.console.append_text(f"⚠ {message}\n")
+            self.statusBar().showMessage(message, 8000)
+            if self._view_mode == "design":
+                self._apply_view_mode("split")
+            self.code_editor.goto_line(exc.line)
+            return
         self.document.bind_event(control_id, event_name, handler_name)
         if updated_code != current_code:
-            self.code_editor.setPlainText(updated_code)
+            self.code_editor.replace_code(updated_code)
 
         if self._view_mode == "design":
             self._apply_view_mode("split")
@@ -596,7 +664,33 @@ class StudioMainWindow(QMainWindow):
 
     # --- Project Actions ---
 
+    def has_unsaved_changes(self) -> bool:
+        return self.document.is_dirty or self.code_editor.document().isModified()
+
+    def _ask_unsaved_changes(self) -> str:
+        """Return the user's choice: "save", "discard" or "cancel"."""
+        button = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self,
+            t("dialog.unsaved.title"),
+            t("dialog.unsaved.text"),
+            button.Save | button.Discard | button.Cancel,
+            button.Save,
+        )
+        return {button.Save: "save", button.Discard: "discard"}.get(answer, "cancel")
+
+    def _confirm_leaving_project(self) -> bool:
+        if not self.has_unsaved_changes():
+            return True
+        choice = self._ask_unsaved_changes()
+        return self.action_save_project() if choice == "save" else choice == "discard"
+
+    def _show_error(self, message: str) -> None:
+        QMessageBox.warning(self, t("dialog.error.title"), message)
+
     def action_new_project(self) -> None:
+        if not self._confirm_leaving_project():
+            return
         name, ok = QInputDialog.getText(
             self,
             t("dialog.new_project.title"),
@@ -610,12 +704,21 @@ class StudioMainWindow(QMainWindow):
         )
         if not folder:
             return
-        code = self.document.create_new_project(Path(folder), name.strip())
+        try:
+            code = self.document.create_new_project(Path(folder), name.strip())
+        except FileExistsError as exc:
+            self._show_error(t("dialog.error.exists", path=str(exc)))
+            return
+        except OSError as exc:
+            self._show_error(t("dialog.error.save", error=str(exc)))
+            return
         self.code_editor.setPlainText(code)
         self._sync_editor_completions()
         self._update_window_title()
 
     def action_open_project(self) -> None:
+        if not self._confirm_leaving_project():
+            return
         folder = QFileDialog.getExistingDirectory(
             self, t("dialog.open_project.folder"), str(Path.cwd())
         )
@@ -623,13 +726,26 @@ class StudioMainWindow(QMainWindow):
             return
         self.open_project_path(Path(folder))
 
-    def open_project_path(self, folder_or_manifest: Path) -> None:
-        code = self.document.load_project(folder_or_manifest)
+    def open_project_path(self, folder_or_manifest: Path) -> bool:
+        error = self._load_project(folder_or_manifest)
+        if error is not None:
+            self._show_error(error)
+        return error is None
+
+    def _load_project(self, folder_or_manifest: Path) -> str | None:
+        """Load a project, returning a readable error and keeping the current one on failure."""
+        try:
+            code = self.document.load_project(folder_or_manifest)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            detail = f"{type(exc).__name__}: {exc}"
+            return t("dialog.error.open", path=str(folder_or_manifest), error=detail)
         self.code_editor.setPlainText(code)
         self._sync_editor_completions()
         self._update_window_title()
+        return None
 
     def action_save_project(self) -> bool:
+        is_first_save = self.document.project is None
         if self.document.project is None:
             folder = QFileDialog.getExistingDirectory(
                 self, t("dialog.new_project.folder"), str(Path.cwd())
@@ -639,14 +755,25 @@ class StudioMainWindow(QMainWindow):
             from visualpy.project import VisualPyProject
 
             proj_dir = Path(folder).resolve() / self.document.schema.name.lower()
-            self.document.project = VisualPyProject(
+            project = VisualPyProject(
                 name=self.document.schema.title,
                 window_class=self.document.schema.name,
                 project_dir=proj_dir,
             )
+            if project.manifest_path.exists() or project.entry_script_path.exists():
+                self._show_error(t("dialog.error.exists", path=str(proj_dir)))
+                return False
+            self.document.project = project
 
-        saved_dir = self.document.save_project(self.code_editor.toPlainText())
+        try:
+            saved_dir = self.document.save_project(self.code_editor.toPlainText())
+        except OSError as exc:
+            if is_first_save:
+                self.document.project = None
+            self._show_error(t("dialog.error.save", error=str(exc)))
+            return False
         if saved_dir is not None:
+            self.code_editor.document().setModified(False)
             self.statusBar().showMessage(t("status.saved", path=str(saved_dir)), 5000)
             self._update_window_title()
             return True
@@ -657,7 +784,8 @@ class StudioMainWindow(QMainWindow):
     def action_run_app(self) -> None:
         self.console.clear()
         if self.document.project is not None:
-            self.action_save_project()
+            if not self.action_save_project():
+                return
             script_path = self.document.project.entry_script_path
         else:
             if self._scratch_temp_dir is None or not self._scratch_temp_dir.exists():
@@ -693,6 +821,9 @@ class StudioMainWindow(QMainWindow):
         dlg.exec()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._confirm_leaving_project():
+            event.ignore()
+            return
         self.runner.stop()
         if self._scratch_temp_dir and self._scratch_temp_dir.exists():
             shutil.rmtree(self._scratch_temp_dir, ignore_errors=True)

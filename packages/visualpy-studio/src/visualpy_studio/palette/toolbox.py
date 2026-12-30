@@ -109,7 +109,7 @@ class ToolboxAndHierarchyPanel(QWidget):
 
         self._doc.schema_changed.connect(self._rebuild_hierarchy)
         self._doc.selection_changed.connect(self._sync_hierarchy_selection)
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
 
         self.retranslate_ui()
         self._rebuild_hierarchy()

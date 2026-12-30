@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -26,6 +27,10 @@ from PySide6.QtWidgets import (
 from visualpy.project import VisualPyProject
 
 from visualpy_studio.i18n import t
+from visualpy_studio.runner.process_runner import (
+    Utf8StreamDecoder,
+    python_process_environment,
+)
 
 
 def is_nuitka_available() -> bool:
@@ -63,8 +68,9 @@ def build_nuitka_command(
     ]
 
     system = platform.system()
-    if system == "Windows" and project.windowed:
-        cmd.append("--windows-console-mode=disable")
+    if system == "Windows":
+        if project.windowed:
+            cmd.append("--windows-console-mode=disable")
         if project.icon:
             icon_path = (project.project_dir / project.icon).resolve()
             if icon_path.exists():
@@ -106,6 +112,9 @@ class NuitkaCompileDialog(QDialog):
         self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._proc.readyReadStandardOutput.connect(self._on_proc_output)
         self._proc.finished.connect(self._on_proc_finished)
+        self._proc.errorOccurred.connect(self._on_proc_error)
+        self._proc.setProcessEnvironment(python_process_environment())
+        self._decoder = Utf8StreamDecoder()
 
         self.setWindowTitle(t("nuitka.title"))
         self.resize(740, 520)
@@ -214,11 +223,27 @@ class NuitkaCompileDialog(QDialog):
         self._proc.start(cmd[0], cmd[1:])
 
     def _on_proc_output(self) -> None:
-        chunk = bytes(self._proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        chunk = self._decoder.feed(bytes(self._proc.readAllStandardOutput()))
         if chunk:
             self._log_box.moveCursor(self._log_box.textCursor().MoveOperation.End)
             self._log_box.insertPlainText(chunk)
             self._log_box.ensureCursorVisible()
+
+    def _on_proc_error(self, error: QProcess.ProcessError) -> None:
+        # Qt never emits `finished` when the program could not be started at all
+        if error == QProcess.ProcessError.FailedToStart:
+            self._log_box.appendPlainText(self._proc.errorString())
+            self._on_proc_finished(-1, None)
+
+    def done(self, result: int) -> None:
+        """Closing the dialog (button, Esc or X) must not leave a build running unattended."""
+        if self._proc.state() != QProcess.ProcessState.NotRunning:
+            answer = QMessageBox.question(self, t("nuitka.title"), t("nuitka.confirm_abort"))
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            self._proc.kill()
+            self._proc.waitForFinished(3000)
+        super().done(result)
 
     def _on_proc_finished(self, exit_code: int, _status: object) -> None:
         if self._installing_nuitka:

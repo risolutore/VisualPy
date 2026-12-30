@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from collections.abc import Callable
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -26,22 +28,30 @@ from visualpy_studio.models import FormDocument
 from visualpy_studio.ui import studio_icon
 
 
-class _AIQueryThread(QThread):
+class _AIQuery(QObject):
+    """One request on a daemon thread, so a slow provider can never block or crash the exit."""
+
     completed = Signal(str)
     failed = Signal(str)
 
     def __init__(self, settings: AISettings, prompt: str, context: str) -> None:
         super().__init__()
-        self._settings = settings
-        self._prompt = prompt
-        self._context = context
+        self._args = (settings, prompt, context)
+        self._thread = threading.Thread(target=self._run, daemon=True)
 
-    def run(self) -> None:
+    def start(self) -> None:
+        self._thread.start()
+
+    def is_running(self) -> bool:
+        return self._thread.is_alive()
+
+    def _run(self) -> None:
         try:
-            answer = query_ai_provider(self._settings, self._prompt, self._context)
-            self.completed.emit(answer)
+            signal, text = self.completed, query_ai_provider(*self._args)
         except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
+            signal, text = self.failed, str(exc)
+        with contextlib.suppress(RuntimeError):  # Studio was closed in the meantime
+            signal.emit(text)
 
 
 class AIAssistantSidebarPanel(QWidget):
@@ -57,7 +67,7 @@ class AIAssistantSidebarPanel(QWidget):
         self._doc = document
         self._get_code = get_code_fn
         self._settings = AISettings.load()
-        self._worker: _AIQueryThread | None = None
+        self._worker: _AIQuery | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
@@ -135,7 +145,7 @@ class AIAssistantSidebarPanel(QWidget):
         input_row.addWidget(self._btn_send)
         root.addLayout(input_row)
 
-        i18n.language_changed.connect(lambda _lang: self.retranslate_ui())
+        i18n.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
     def _on_toggle_cfg(self, checked: bool) -> None:
@@ -186,7 +196,7 @@ class AIAssistantSidebarPanel(QWidget):
 
     def _send_prompt(self) -> None:
         prompt = self._ed_prompt.text().strip()
-        if not prompt or (self._worker and self._worker.isRunning()):
+        if not prompt or (self._worker and self._worker.is_running()):
             return
         if not self._settings.is_ready:
             self._chat_view.appendPlainText(f"⚠️ {t('ai.not_configured')}\n")
@@ -198,7 +208,7 @@ class AIAssistantSidebarPanel(QWidget):
         self._chat_view.appendPlainText(f"🧑 {prompt}\n⏳ {t('ai.thinking')}\n")
 
         ctx = self._build_project_context()
-        self._worker = _AIQueryThread(self._settings, prompt, ctx)
+        self._worker = _AIQuery(self._settings, prompt, ctx)
         self._worker.completed.connect(self._on_ai_reply)
         self._worker.failed.connect(self._on_ai_error)
         self._worker.start()

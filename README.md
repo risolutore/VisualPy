@@ -43,6 +43,10 @@ uv run visualpy-studio examples/smart_discount_calc
 uv run pytest
 ```
 
+## Roadmap
+
+Completed work, open decisions and planned changes are tracked in [CHECKLIST.md](CHECKLIST.md) (Italian).
+
 ## License
 
 Released under the [MIT License](LICENSE). Note that `PySide6` (Qt for Python) is dynamically used under the **LGPLv3** license.

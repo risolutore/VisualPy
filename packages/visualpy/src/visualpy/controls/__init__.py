@@ -1,7 +1,16 @@
 """Public control classes for VisualPy."""
 
 from visualpy.controls.base import Control
-from visualpy.controls.containers import Card, Column, Row, Spacer, Tabs
+from visualpy.controls.containers import (
+    Card,
+    Column,
+    Container,
+    Panel,
+    RelativeAnchorLayout,
+    Row,
+    Spacer,
+    Tabs,
+)
 from visualpy.controls.data import ListBox, Table
 from visualpy.controls.dialogs import (
     DialogButtons,
@@ -29,12 +38,15 @@ __all__ = [
     "CheckBox",
     "Column",
     "ComboBox",
+    "Container",
     "Control",
     "DialogButtons",
     "Label",
     "ListBox",
     "NumberBox",
+    "Panel",
     "ProgressBar",
+    "RelativeAnchorLayout",
     "Row",
     "Slider",
     "Spacer",

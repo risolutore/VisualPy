@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from visualpy.fileio import atomic_write_text
+
 
 def get_runtime_base_dir(anchor_file: str | Path | None = None) -> Path:
     """Resolve the base directory reliably in normal Python and Nuitka/frozen builds."""
-    # Nuitka standalone / onefile sets __compiled__ on compiled modules and sys.argv[0]
     if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        # Bundled data files live next to the *unpacked* modules. In onefile mode that is a
+        # temporary folder, not the folder of the .exe (sys.argv[0]). The anchor source file
+        # itself does not exist in a compiled build, only its folder does.
+        if anchor_file is not None:
+            anchor_dir = Path(anchor_file).resolve().parent
+            if anchor_dir.is_dir():
+                return anchor_dir
+        bundle_dir = Path(__file__).resolve().parent.parent
+        if bundle_dir.is_dir():
+            return bundle_dir
         exe_dir = Path(sys.argv[0]).resolve().parent
         if exe_dir.exists():
             return exe_dir
@@ -59,7 +71,8 @@ class VisualPyProject:
 
     def to_toml(self) -> str:
         def _esc(val: str) -> str:
-            return val.replace("\\", "\\\\").replace('"', '\\"')
+            # JSON string escapes are a subset of TOML basic-string escapes (except raw DEL).
+            return json.dumps(val, ensure_ascii=False)[1:-1].replace("\x7f", "\\u007f")
 
         pkgs = ", ".join(f'"{_esc(p)}"' for p in self.extra_packages)
         lines = [
@@ -85,8 +98,17 @@ class VisualPyProject:
             self.project_dir = Path(target_dir).resolve()
         self.project_dir.mkdir(parents=True, exist_ok=True)
         self.assets_path.mkdir(parents=True, exist_ok=True)
-        self.manifest_path.write_text(self.to_toml(), encoding="utf-8")
+        if not self._manifest_is_current():
+            atomic_write_text(self.manifest_path, self.to_toml())
         return self.manifest_path
+
+    def _manifest_is_current(self) -> bool:
+        """True if the file already holds these values: keeps the user's comments and extra keys."""
+        try:
+            on_disk = VisualPyProject.load(self.project_dir)
+        except (OSError, ValueError):
+            return False
+        return on_disk.to_toml() == self.to_toml()
 
     @classmethod
     def load(cls, path_or_dir: str | Path) -> VisualPyProject:
