@@ -159,5 +159,6 @@
   "dialog.error.open": "Cannot open the project:\n{path}\n\n{error}",
   "dialog.error.save": "Cannot save the project:\n{error}",
   "dialog.error.exists": "This folder already contains a project and was left untouched:\n{path}",
-  "nuitka.confirm_abort": "A process is still running. Stop it and close?"
+  "nuitka.confirm_abort": "A process is still running. Stop it and close?",
+  "editor.fallback": "Monaco is not available ({reason}): switched to the classic editor, your code is intact."
 }

@@ -29,9 +29,13 @@ from visualpy.schema import CONTROL_CATALOG
 from visualpy_studio.ai import AIAssistantSidebarPanel
 from visualpy_studio.canvas import SmartDesignCanvas
 from visualpy_studio.editor import (
+    CodeEditor,
+    EditorKind,
     HandlerInsertionError,
+    MonacoCodeEditor,
     PythonCodeEditor,
     ensure_event_handler,
+    prepare_web_engine,
 )
 from visualpy_studio.i18n import i18n, t
 from visualpy_studio.inspector import PropertyAndEventInspector
@@ -56,6 +60,7 @@ class StudioMainWindow(QMainWindow):
         self,
         initial_project: Path | None = None,
         plugin_manager: PluginManager | None = None,
+        editor: EditorKind = "classic",
     ) -> None:
         super().__init__()
         self.resize(1400, 880)
@@ -69,9 +74,10 @@ class StudioMainWindow(QMainWindow):
         # Core panels
         self.toolbox_panel = ToolboxAndHierarchyPanel(self.document)
         self.plugins_panel = PluginsSidebarPanel(self.plugin_manager)
-        self.code_editor = PythonCodeEditor()
+        use_monaco = editor == "monaco" and prepare_web_engine()
+        self.code_editor: CodeEditor = MonacoCodeEditor() if use_monaco else PythonCodeEditor()
         self.ai_panel = AIAssistantSidebarPanel(
-            self.document, get_code_fn=self.code_editor.toPlainText
+            self.document, get_code_fn=lambda: self.code_editor.toPlainText()
         )
         self.canvas = SmartDesignCanvas(self.document)
         self.inspector = PropertyAndEventInspector(self.document)
@@ -444,8 +450,8 @@ class StudioMainWindow(QMainWindow):
             return StudioExtensionContext(
                 plugin_id=plugin_id,
                 document=self.document,
-                _get_code=self.code_editor.toPlainText,
-                _set_code=self.code_editor.replace_code,
+                _get_code=lambda: self.code_editor.toPlainText(),
+                _set_code=lambda code: self.code_editor.replace_code(code),
                 _log_console=self.console.append_text,
                 _on_register_command=self._register_plugin_command,
                 _on_register_sidebar=self._register_plugin_sidebar,
@@ -517,15 +523,30 @@ class StudioMainWindow(QMainWindow):
         self.document.schema_changed.connect(self._sync_hig_menu_selection)
         self.document.project_changed.connect(self._update_window_title)
         self.document.dirty_changed.connect(lambda _d: self._update_window_title())
-        self.code_editor.document().modificationChanged.connect(
-            lambda _m: self._update_window_title()
-        )
+        self.code_editor.modification_changed.connect(lambda _m: self._update_window_title())
+        if isinstance(self.code_editor, MonacoCodeEditor):
+            self.code_editor.failed.connect(self._fall_back_to_classic_editor)
 
         self.runner.output_received.connect(self.console.append_text)
         self.runner.started.connect(self._on_runner_started)
         self.runner.finished.connect(self._on_runner_finished)
 
         i18n.language_changed.connect(self.retranslate_ui)
+
+    def _fall_back_to_classic_editor(self, reason: str) -> None:
+        """Replace a Monaco page that crashed or never loaded, keeping text and unsaved state."""
+        broken = self.code_editor
+        editor = PythonCodeEditor()
+        editor.setPlainText(broken.toPlainText())
+        editor.document().setModified(broken.is_modified())
+        editor.modification_changed.connect(lambda _m: self._update_window_title())
+        self.code_editor = editor
+        self._center_splitter.replaceWidget(self._center_splitter.indexOf(broken), editor)
+        broken.hide()
+        broken.deleteLater()
+        self._sync_editor_completions()
+        self._apply_view_mode(self._view_mode)
+        self.console.append_text(f"⚠ {t('editor.fallback', reason=reason)}\n")
 
     def _set_language(self, lang: str) -> None:
         i18n.language = lang
@@ -637,6 +658,7 @@ class StudioMainWindow(QMainWindow):
         if node is None:
             return
         preferred = node.events.get(event_name)
+        self.code_editor.sync()
         current_code = self.code_editor.toPlainText()
         try:
             updated_code, target_line, handler_name = ensure_event_handler(
@@ -665,7 +687,7 @@ class StudioMainWindow(QMainWindow):
     # --- Project Actions ---
 
     def has_unsaved_changes(self) -> bool:
-        return self.document.is_dirty or self.code_editor.document().isModified()
+        return self.document.is_dirty or self.code_editor.is_modified()
 
     def _ask_unsaved_changes(self) -> str:
         """Return the user's choice: "save", "discard" or "cancel"."""
@@ -680,6 +702,7 @@ class StudioMainWindow(QMainWindow):
         return {button.Save: "save", button.Discard: "discard"}.get(answer, "cancel")
 
     def _confirm_leaving_project(self) -> bool:
+        self.code_editor.sync()
         if not self.has_unsaved_changes():
             return True
         choice = self._ask_unsaved_changes()
@@ -745,6 +768,7 @@ class StudioMainWindow(QMainWindow):
         return None
 
     def action_save_project(self) -> bool:
+        self.code_editor.sync()
         is_first_save = self.document.project is None
         if self.document.project is None:
             folder = QFileDialog.getExistingDirectory(
@@ -773,7 +797,7 @@ class StudioMainWindow(QMainWindow):
             self._show_error(t("dialog.error.save", error=str(exc)))
             return False
         if saved_dir is not None:
-            self.code_editor.document().setModified(False)
+            self.code_editor.mark_saved()
             self.statusBar().showMessage(t("status.saved", path=str(saved_dir)), 5000)
             self._update_window_title()
             return True
@@ -783,6 +807,7 @@ class StudioMainWindow(QMainWindow):
 
     def action_run_app(self) -> None:
         self.console.clear()
+        self.code_editor.sync()
         if self.document.project is not None:
             if not self.action_save_project():
                 return

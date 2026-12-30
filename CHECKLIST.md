@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 44 test su 44 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 52 test su 52 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -13,8 +13,9 @@ Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** import
 
 ## 1. Decisioni che servono da Vincenzo
 
-- [ ] **D1. Editor di codice.** Raccomandazione: tenere PySide6 e il canvas, sostituire solo il componente editor con Monaco. Dettagli nella [sezione 3](#3-valutazione-delleditor).
-- [ ] **D2. Git.** La cartella non è un repository. Raccomandazione: `git init`, un primo commit di questo stato, poi GitHub quando vuoi renderlo pubblico.
+- [x] **D1. Editor di codice.** Deciso il 30/12/2026: si procede con Monaco dentro lo Studio PySide6. Dettagli nella [sezione 3](#3-valutazione-delleditor).
+- [x] **D2. Git.** Il repository è [risolutore/VisualPy](https://github.com/risolutore/VisualPy) (pubblico). La cartella locale ora è collegata.
+- [x] **D5. Pubblicazione.** Approvata il 30/12/2026: i rami `fix/codebase-audit` e `feat/monaco-editor` vanno su GitHub, ciascuno con la propria pull request.
 - [ ] **D3. Rinomina dei controlli.** Quando un controllo cambia nome, l'IDE deve aggiornare da solo il codice Python? Raccomandazione: sì, mostrando prima un'anteprima.
 - [ ] **D4. Plugin nelle app generate.** I controlli forniti dai plugin devono funzionare anche nell'eseguibile finale, o solo nell'IDE? Raccomandazione: anche nell'eseguibile.
 
@@ -76,12 +77,26 @@ Il valore di VisualPy è il designer visuale, e il canvas mostra controlli Qt **
 
 L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebbe da strumenti esistenti tramite LSP: [basedpyright](https://github.com/DetachHead/basedpyright) e il [server di Ruff](https://docs.astral.sh/ruff/editors).
 
-*Da verificare nel prototipo:* licenza esatta della versione di Monaco inclusa, tempo di avvio, memoria, scorciatoie e accenti su Linux e macOS. Il pacchetto [monaco-qt](https://pypi.org/project/monaco-qt) espone poche funzioni e la sua licenza non è stata trovata: meglio un ponte proprio.
+### Risultati del prototipo (30 dicembre 2026, Windows 11)
+
+| Misura | Editor classico | Monaco |
+|---|---|---|
+| Apertura dello Studio | 0,84 s | 0,84 s |
+| Prima apertura del codice | 0,03 s | 0,86 s |
+| Memoria con il codice aperto | 77 MB | circa 340 MB (Studio 256 + Chromium 88) |
+| Modifica in un file da 10.000 righe | non misurata | 28 ms |
+
+- Versione 0.58.0, licenza MIT, 5 MB inclusi nel progetto; funziona senza rete.
+- Chromium parte solo quando si apre il codice: chi usa solo il designer non ne paga il costo.
+- Se Monaco si blocca o non si carica, lo Studio torna da solo all'editor classico senza perdere il codice.
+- L'editor classico resta disponibile con `visualpy-studio --editor classic`.
+
+*Ancora da provare:* Linux e macOS, tastiere con accenti composti, lettori di schermo, eventuale sfarfallio della finestra alla prima apertura del codice. Il pacchetto [monaco-qt](https://pypi.org/project/monaco-qt) espone poche funzioni e la sua licenza non è stata trovata: meglio un ponte proprio.
 
 ## 4. Roadmap
 
 ### 4.1 Fase 0: fondamenta
-- [ ] **P0** Repository git e primo commit (dipende da D2).
+- [x] **P0** Repository git collegato a GitHub. Il lavoro precedente alle correzioni è in un commit separato.
 - [ ] **P0** CI su Windows, Linux e macOS con test e Ruff.
 - [ ] **P0** Compilazione Nuitka reale dell'esempio su ognuno dei tre sistemi. Non esiste compilazione incrociata: ogni sistema produce il proprio eseguibile.
 - [ ] **P1** Formattazione uniforme (`ruff format`): 7 file da allineare, in un commit separato.
@@ -97,10 +112,12 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P2** Verificare i modelli predefiniti di Gemini e OpenAI.
 
 ### 4.3 Fase 2: editor moderno (dipende da D1)
-- [ ] **P1** Interfaccia comune dell'editor, così il componente è sostituibile.
-- [ ] **P1** Prototipo Monaco con misure di avvio e memoria, poi conferma o passaggio alla riserva.
+- [x] **P1** Interfaccia comune dell'editor (`editor/base.py`), così il componente è sostituibile.
+- [x] **P1** Prototipo Monaco con misure di avvio e memoria.
+- [ ] **P1** Prova d'uso di Vincenzo e conferma di Monaco come editor predefinito.
 - [ ] **P1** Completamento ed errori tramite LSP. Da provare: il file `.pyi` accanto a `main.py` potrebbe non aiutare dentro `main.py` stesso; alternativa, una classe base generata.
-- [ ] **P2** Rimuovere il vecchio editor, che colora male `#` nelle stringhe e le triple virgolette.
+- [ ] **P2** Menu di Monaco in italiano; oggi sono in inglese.
+- [ ] **P2** Decidere se tenere l'editor classico come riserva. Colora male `#` nelle stringhe e le triple virgolette.
 
 ### 4.4 Fase 3: RAD completo
 - [ ] **P1** Più finestre per progetto, finestre di dialogo e menu.
@@ -144,3 +161,4 @@ uv run ruff check .
 |---|---|---|
 | 30/12/2026 | Analisi del codice, correzioni della sezione 2, 28 nuovi casi di test, valutazione dell'editor, creazione di questo documento | 42 test superati, Ruff pulito, Studio ed esempio avviati senza schermo su Windows |
 | 30/12/2026 | Colori del form sul canvas indipendenti dal tema dello Studio | 44 test superati, schermate confrontate con Studio chiaro e scuro |
+| 30/12/2026 | Collegamento a GitHub, prototipo di Monaco con ritorno automatico all'editor classico, opzione `--editor` | 50 test superati, Ruff pulito, misure e schermata prese dallo Studio reale su Windows |
