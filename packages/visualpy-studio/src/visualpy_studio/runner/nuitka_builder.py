@@ -77,6 +77,8 @@ def build_nuitka_command(
                 cmd.append(f"--windows-icon-from-ico={icon_path}")
     elif system == "Darwin" and project.windowed:
         cmd.append("--macos-create-app-bundle")
+    elif system == "Linux" and detect_c_compiler() is None:
+        cmd.append("--zig")  # A compiler that Nuitka downloads by itself, as it does on Windows
 
     # Automatically include all .vpy.json form definitions in the project directory
     included_forms: set[Path] = set()
@@ -186,7 +188,7 @@ class NuitkaCompileDialog(QDialog):
         has_nuitka = is_nuitka_available()
         cc = detect_c_compiler()
         if has_nuitka:
-            if cc is None and platform.system() == "Windows":
+            if cc is None and platform.system() in ("Windows", "Linux"):
                 self._lbl_status.setText(f"✅ {t('nuitka.status.first_download')}")
             else:
                 cc_note = f" ({cc})" if cc else ""

@@ -8,6 +8,7 @@ change, and `sync()` waits for reports still in flight before an operation that 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -37,7 +38,34 @@ _MIME = {".html": b"text/html", ".js": b"text/javascript", ".css": b"text/css", 
 _LOAD_TIMEOUT_MS = 20_000
 _SYNC_TIMEOUT_MS = 1_000
 
+# Ubuntu 23.10 and later: "1" forbids Chromium's sandbox to programs without an AppArmor profile
+_USERNS_RESTRICTION = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+
+_NO_SANDBOX = "QTWEBENGINE_DISABLE_SANDBOX"
+
 _prepared = False
+_sandbox_given_up = False
+
+
+def _adapt_sandbox_to_system() -> None:
+    """Chromium refuses to start where it cannot create its sandbox.
+
+    Giving it up is acceptable here: the page shows only the files shipped with the Studio, and
+    every other address is refused.
+    """
+    try:
+        restricted = _USERNS_RESTRICTION.read_text().strip() == "1"
+    except OSError:
+        return
+    if restricted and _NO_SANDBOX not in os.environ:
+        global _sandbox_given_up
+        _sandbox_given_up = True
+        os.environ[_NO_SANDBOX] = "1"
+
+
+def variables_private_to_studio() -> tuple[str, ...]:
+    """Variables set for Monaco only: the user's projects may open real web pages."""
+    return (_NO_SANDBOX,) if _sandbox_given_up else ()
 
 
 def prepare_web_engine() -> bool:
@@ -54,6 +82,7 @@ def prepare_web_engine() -> bool:
         from PySide6.QtWebEngineCore import QWebEngineUrlScheme
     except ImportError:
         return False
+    _adapt_sandbox_to_system()
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     scheme = QWebEngineUrlScheme(_SCHEME)
     scheme.setSyntax(QWebEngineUrlScheme.Syntax.Path)

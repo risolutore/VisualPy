@@ -24,7 +24,7 @@ Build modern, native-feeling desktop applications for **Windows 11**, **Linux**,
 
 ## Install
 
-Windows users get a normal installer: no Python, no administrator password. VisualPy is not digitally signed, so the system shows a warning the first time. The guide explains what to do:
+VisualPy has a normal installer for Windows, a disk image for macOS and an AppImage for Linux. None of them needs Python. VisualPy is not digitally signed, so the system shows a warning the first time. The guide explains what to do:
 
 * [Install VisualPy Studio](docs/INSTALL.md) (English)
 * [Installare VisualPy Studio](docs/INSTALLAZIONE.md) (Italiano)
@@ -50,13 +50,17 @@ uv run visualpy-studio examples/smart_discount_calc
 uv run pytest
 ```
 
-## Building the Windows Installer
+## Building the Installers
+
+Each system builds its own package, in `dist/`:
 
 ```bash
-uv run --group installer python installer/windows/build.py
+uv run --group installer python installer/windows/build.py   # needs Inno Setup 6
+uv run python installer/linux/build.py
+uv run python installer/macos/build.py                       # needs the Command Line Tools
 ```
 
-Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php). With `--app-only` it only prepares `build/windows/app`, which already runs with `VisualPy.exe`. GitHub Actions builds, installs and tests the installer for every pull request.
+On Windows, `--app-only` skips [Inno Setup](https://jrsoftware.org/isinfo.php) and only prepares `build/windows/app`, which already runs with `VisualPy.exe`. GitHub Actions builds, installs and tests every package for every pull request.
 
 ## Roadmap
 

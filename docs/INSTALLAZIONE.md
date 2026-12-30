@@ -45,6 +45,36 @@ La prima compilazione scarica da sola un compilatore C, se il computer non ne ha
 
 Apri una [segnalazione](https://github.com/risolutore/VisualPy/issues) e copia le ultime righe del file `%LOCALAPPDATA%\VisualPy\logs\studio.log`.
 
-## Linux e macOS
+## macOS 13 o successivo
 
-I pacchetti non sono ancora disponibili. Per ora si può [avviare VisualPy dal codice sorgente](../README.md#quick-start-development).
+Scegli il file adatto al tuo Mac. Per saperlo apri **menu Apple → Informazioni su questo Mac**: se leggi "Chip Apple" serve `arm64`, se leggi "Processore Intel" serve `x86_64`.
+
+1. Scarica `VisualPy-…-macos-….dmg`, aprilo e trascina **VisualPy** nella cartella **Applicazioni**.
+2. Apri VisualPy dalla cartella Applicazioni. macOS dice che non può verificarla: scegli **Fine**, non "Sposta nel Cestino".
+3. Apri **Impostazioni di Sistema → Privacy e sicurezza**, scorri fino a **Sicurezza** e fai clic su **Apri comunque**. Il pulsante resta visibile per circa un'ora dopo il tentativo.
+4. Conferma con **Apri** e inserisci la password del Mac. Dalla volta successiva VisualPy si apre normalmente.
+
+La procedura è quella descritta da [Apple](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac). Sui Mac di scuola o di lavoro può essere bloccata dall'amministratore.
+
+Per creare eseguibili servono gli strumenti gratuiti di Apple. Apri il Terminale ed esegui `xcode-select --install`.
+
+Per disinstallare, sposta VisualPy dalle Applicazioni al Cestino. Se l'app non si apre, il file da allegare alla segnalazione è `~/Library/Logs/VisualPy/studio.log`.
+
+## Linux (x86_64)
+
+VisualPy è un file AppImage: non si installa, si apre e basta. Linux non mostra avvisi sulla firma, ma devi permettere al file di essere eseguito.
+
+1. Scarica `VisualPy-…-linux-x86_64.AppImage`.
+2. Fai clic destro sul file, apri **Proprietà** e attiva l'esecuzione come programma. Oppure, dal terminale:
+
+   ```bash
+   chmod +x VisualPy-*.AppImage
+   ./VisualPy-*.AppImage
+   ```
+
+**Se non si apre**, avvialo dal terminale per leggere il motivo:
+
+- Se parla di **FUSE**, usa `./VisualPy-*.AppImage --appimage-extract-and-run`.
+- Se parla del plugin **xcb**, installa la libreria mancante. Su Ubuntu e Debian: `sudo apt install libxcb-cursor0`.
+
+Per creare eseguibili non serve altro: se manca un compilatore C, la prima compilazione lo scarica da sola. Per disinstallare, elimina il file.

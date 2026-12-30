@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts the Studio with the Python runtime shipped in this folder.
+app=$(dirname "$(readlink -f "$0")")
+
+# Another Python on this computer must not leak into the Studio or the projects it runs
+unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+export PYTHONNOUSERSITE=1
+
+# -P keeps the current folder out of the import path: a stray file there must not replace one of
+# the Studio's own modules
+exec "$app/visualpy-runtime/bin/python3" -P -X utf8 -m visualpy_studio.main "$@"

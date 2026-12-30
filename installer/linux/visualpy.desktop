@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VisualPy Studio
+Comment=Visual RAD IDE for Python desktop applications
+Comment[it]=IDE visuale per creare applicazioni desktop in Python
+Exec=AppRun %f
+Icon=visualpy
+Categories=Development;IDE;
+Terminal=false

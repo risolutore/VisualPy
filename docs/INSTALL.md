@@ -45,6 +45,36 @@ The first build downloads a C compiler by itself if the computer has no suitable
 
 Open an [issue](https://github.com/risolutore/VisualPy/issues) and copy the last lines of `%LOCALAPPDATA%\VisualPy\logs\studio.log`.
 
-## Linux and macOS
+## macOS 13 or later
 
-Packages are not available yet. For now, you can [run VisualPy from source](../README.md#quick-start-development).
+Choose the file for your Mac. To find out, open **Apple menu → About This Mac**: "Chip Apple" needs `arm64`, and "Processor Intel" needs `x86_64`.
+
+1. Download `VisualPy-…-macos-….dmg`, open it, and drag **VisualPy** to the **Applications** folder.
+2. Open VisualPy from the Applications folder. macOS says that it cannot verify it. Choose **Done**, not "Move to Trash".
+3. Open **System Settings → Privacy & Security**, scroll to **Security**, and select **Open Anyway**. The button stays for about an hour after your attempt.
+4. Confirm with **Open** and enter your Mac password. From the next time, VisualPy opens normally.
+
+These are the steps that [Apple](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) describes. On a school or work Mac, the administrator may block them.
+
+To build executables you need Apple's free tools. Open Terminal and run `xcode-select --install`.
+
+To uninstall, move VisualPy from Applications to the Trash. If the app does not open, attach `~/Library/Logs/VisualPy/studio.log` to your issue.
+
+## Linux (x86_64)
+
+VisualPy is an AppImage file: you do not install it, you just open it. Linux shows no signature warning, but you must allow the file to run.
+
+1. Download `VisualPy-…-linux-x86_64.AppImage`.
+2. Right-click the file, open **Properties**, and allow it to run as a program. Or, in a terminal:
+
+   ```bash
+   chmod +x VisualPy-*.AppImage
+   ./VisualPy-*.AppImage
+   ```
+
+**If it does not open**, start it from a terminal to see why:
+
+- If it mentions **FUSE**, use `./VisualPy-*.AppImage --appimage-extract-and-run`.
+- If it mentions the **xcb** plugin, install the missing library. On Ubuntu and Debian: `sudo apt install libxcb-cursor0`.
+
+To build executables you need nothing else: if there is no C compiler, the first build downloads one by itself. To uninstall, delete the file.
