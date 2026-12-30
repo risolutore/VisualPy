@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import filecmp
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,7 @@ from PySide6.QtGui import QUndoCommand, QUndoStack
 from visualpy.fileio import atomic_write_text
 from visualpy.loader import is_reserved_control_id
 from visualpy.project import VisualPyProject
-from visualpy.schema import FormSchema, WidgetNode, is_valid_identifier
+from visualpy.schema import WINDOW_START_POSITIONS, FormSchema, WidgetNode, is_valid_identifier
 from visualpy.stubgen import write_stub_for_script
 
 from visualpy_studio.models.guidelines import RelativeGuideResult, apply_guide_result_to_layout
@@ -46,6 +48,10 @@ class {class_name}(Window):
 if __name__ == "__main__":
     {class_name}.run()
 '''
+
+
+# Controls that need a real height of their own inside a relative container
+_TALL_TYPES = ("Table", "ListBox", "TextArea", "Card", "Column", "Panel", "Tabs")
 
 
 class _SchemaSnapshotCommand(QUndoCommand):
@@ -135,6 +141,34 @@ class FormDocument(QObject):
     @property
     def selected_node(self) -> WidgetNode:
         return self.schema.find_node(self.selected_id) or self.schema.root
+
+    @property
+    def project_dir(self) -> Path | None:
+        """Folder from which the form resolves relative paths; None until the first save."""
+        return self.project.project_dir if self.project else None
+
+    def import_asset(self, file_path: Path) -> str:
+        """Return the form path of a file, copying it into `assets/` unless it is already there.
+
+        Only that folder is bundled in the compiled app. Existing files are never overwritten.
+        """
+        if self.project is None:
+            raise ValueError("The project has no folder yet")
+        source = file_path.resolve()
+        assets = self.project.assets_path.resolve()
+        if not assets.is_relative_to(self.project.project_dir.resolve()):
+            raise ValueError(f"The assets folder is outside the project: {assets}")
+        target = source
+        if not source.is_relative_to(assets):
+            assets.mkdir(parents=True, exist_ok=True)
+            target = assets / source.name
+            counter = 2
+            while target.exists() and not filecmp.cmp(source, target, shallow=False):
+                target = assets / f"{source.stem}_{counter}{source.suffix}"
+                counter += 1
+            if not target.exists():
+                shutil.copyfile(source, target)
+        return target.relative_to(self.project.project_dir.resolve()).as_posix()
 
     # --- Project Lifecycle ---
 
@@ -325,7 +359,7 @@ class FormDocument(QObject):
                 est_h = (
                     child.layout.fixed_height
                     if child.layout.height_mode == "fixed"
-                    else (140 if child.type in ("Table", "ListBox", "Card", "Column", "Panel", "Tabs") else 36)
+                    else (140 if child.type in _TALL_TYPES else 36)
                 )
                 next_top = max(next_top, child.layout.margin_top + est_h + gap)
 
@@ -345,7 +379,7 @@ class FormDocument(QObject):
         lp.margin_bottom = margin
         lp.anchor_right = lp.width_mode == "fill"
 
-        if new_node.type in ("Row", "Column", "Card", "Panel", "Table", "ListBox", "Tabs"):
+        if new_node.type == "Row" or new_node.type in _TALL_TYPES:
             if lp.height_mode == "auto":
                 lp.height_mode = "fixed"
                 lp.fixed_height = 56 if new_node.type == "Row" else 140
@@ -408,7 +442,7 @@ class FormDocument(QObject):
         if new_node.layout.height_mode == "fixed":
             new_node.layout.fixed_height = max(24, guide.snapped_rect.height())
         if (
-            new_node.type in ("Row", "Column", "Card", "Tabs", "Table", "ListBox")
+            (new_node.type == "Row" or new_node.type in _TALL_TYPES)
             and new_node.layout.height_mode != "fixed"
         ):
             new_node.layout.height_mode = "fixed"
@@ -600,6 +634,13 @@ class FormDocument(QObject):
         height: int | None = None,
         theme: str | None = None,
         target_os: str | None = None,
+        icon: str | None = None,
+        min_width: int | None = None,
+        min_height: int | None = None,
+        resizable: bool | None = None,
+        start_position: str | None = None,
+        start_x: int | None = None,
+        start_y: int | None = None,
     ) -> None:
         draft = self.schema.clone()
         changed = False
@@ -621,5 +662,21 @@ class FormDocument(QObject):
         if target_os is not None and draft.target_os != target_os:
             draft.target_os = target_os
             changed = True
+        extra = {
+            "icon": icon,
+            "min_width": min_width,
+            "min_height": min_height,
+            "resizable": resizable,
+            "start_position": start_position if start_position in WINDOW_START_POSITIONS else None,
+            "start_x": start_x,
+            "start_y": start_y,
+        }
+        for key, value in extra.items():
+            if value is not None and getattr(draft, key) != value:
+                setattr(draft, key, value)
+                changed = True
+        # A minimum above the design size would open a window larger than the one drawn
+        draft.min_width = max(0, min(draft.min_width, draft.width))
+        draft.min_height = max(0, min(draft.min_height, draft.height))
         if changed:
             self._commit("Update Window Settings", draft, select_id=self.selected_id)

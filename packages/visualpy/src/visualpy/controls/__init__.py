@@ -25,12 +25,15 @@ from visualpy.controls.inputs import (
     Button,
     CheckBox,
     ComboBox,
+    DatePicker,
     Label,
     NumberBox,
     ProgressBar,
     Slider,
+    TextArea,
     TextBox,
 )
+from visualpy.controls.media import Image
 
 __all__ = [
     "Button",
@@ -40,7 +43,9 @@ __all__ = [
     "ComboBox",
     "Container",
     "Control",
+    "DatePicker",
     "DialogButtons",
+    "Image",
     "Label",
     "ListBox",
     "NumberBox",
@@ -52,6 +57,7 @@ __all__ = [
     "Spacer",
     "Table",
     "Tabs",
+    "TextArea",
     "TextBox",
     "alert",
     "ask_text",

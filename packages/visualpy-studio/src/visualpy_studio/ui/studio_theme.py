@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
+
+_ARROWS_DIR = Path(__file__).resolve().parent / "arrows"
 
 
 def apply_studio_ide_theme(app: QApplication, dark: bool = True) -> None:
@@ -65,6 +69,11 @@ def apply_studio_ide_theme(app: QApplication, dark: bool = True) -> None:
     pal.setColor(QPalette.ColorRole.Highlight, QColor(tokens["accent"]))
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
     app.setPalette(pal)
+
+    # A styled spin box loses its native arrows, and Qt stylesheets draw them only from files
+    theme = "dark" if dark else "light"
+    arrow_up = (_ARROWS_DIR / f"up_{theme}.svg").as_posix()
+    arrow_down = (_ARROWS_DIR / f"down_{theme}.svg").as_posix()
 
     qss = f"""
     /* --- Global Typography & Surfaces --- */
@@ -302,6 +311,42 @@ def apply_studio_ide_theme(app: QApplication, dark: bool = True) -> None:
     QWidget[vpyRole="sidebarPanel"] QComboBox:focus,
     QDialog QLineEdit:focus {{
         border: 1px solid {tokens["border_focus"]};
+    }}
+
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox {{
+        padding-right: 24px;
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::up-button,
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::down-button {{
+        subcontrol-origin: border;
+        width: 20px;
+        border: none;
+        border-left: 1px solid {tokens["border"]};
+        background: transparent;
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::up-button {{
+        subcontrol-position: top right;
+        border-top-right-radius: 5px;
+        margin: 1px 1px 0px 0px;
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::down-button {{
+        subcontrol-position: bottom right;
+        border-bottom-right-radius: 5px;
+        margin: 0px 1px 1px 0px;
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::up-button:hover,
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::down-button:hover {{
+        background-color: {tokens["bg_hover"]};
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::up-arrow {{
+        image: url("{arrow_up}");
+        width: 10px;
+        height: 10px;
+    }}
+    QWidget[vpyRole="sidebarPanel"] QAbstractSpinBox::down-arrow {{
+        image: url("{arrow_down}");
+        width: 10px;
+        height: 10px;
     }}
 
     /* --- Code Editor & Output Console --- */

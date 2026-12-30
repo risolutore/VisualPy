@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QFont,
+    QIcon,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -35,7 +36,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from visualpy.controls import Control
+from visualpy.controls import Control, Image
+from visualpy.fileio import resolve_project_file
 from visualpy.loader import build_control_tree
 from visualpy.schema import LayoutProps, WidgetNode
 from visualpy.theme import VARIANT_STYLESHEET, build_palette, is_system_dark
@@ -76,6 +78,9 @@ DEFAULT_DROP_SIZES: dict[str, tuple[int, int]] = {
     "Button": (104, 34),
     "Label": (160, 26),
     "TextBox": (220, 34),
+    "TextArea": (240, 120),
+    "DatePicker": (150, 34),
+    "Image": (160, 120),
     "NumberBox": (140, 34),
     "CheckBox": (140, 26),
     "ComboBox": (180, 34),
@@ -530,6 +535,7 @@ class SmartDesignCanvas(QScrollArea):
         tb_layout.setSpacing(8)
         dots = QLabel("● ● ●")
         dots.setStyleSheet("color: #9CA3AF; font-size: 11px;")
+        self._lbl_window_icon = QLabel()
         self._lbl_window_title = QLabel()
         self._lbl_window_title.setStyleSheet("font-weight: 600; color: #F9FAFB;")
         self._lbl_hig_badge = QLabel()
@@ -541,6 +547,7 @@ class SmartDesignCanvas(QScrollArea):
         self._lbl_window_size = QLabel()
         self._lbl_window_size.setStyleSheet("color: #D1D5DB; font-size: 11px;")
         tb_layout.addWidget(dots)
+        tb_layout.addWidget(self._lbl_window_icon)
         tb_layout.addWidget(self._lbl_window_title, 1)
         tb_layout.addWidget(self._lbl_hig_badge)
         tb_layout.addWidget(self._lbl_window_size)
@@ -623,6 +630,7 @@ class SmartDesignCanvas(QScrollArea):
             else t("canvas.mode.flow")
         )
         self._lbl_window_title.setText(schema.title)
+        self._show_window_icon()
         self._lbl_hig_badge.setText(
             f"{hig.label} · {hig.window_margin}px / {hig.control_spacing}px · {mode_tag}"
         )
@@ -640,8 +648,15 @@ class SmartDesignCanvas(QScrollArea):
         self._widget_to_id.clear()
 
         root_ctrl = build_control_tree(
-            schema.root, registry=self._live_controls, placeholder_unknown=True
+            schema.root,
+            registry=self._live_controls,
+            placeholder_unknown=True,
+            base_dir=self.document.project_dir,
         )
+        for ctrl in self._live_controls.values():
+            if isinstance(ctrl, Image) and not ctrl.is_loaded:
+                key = "canvas.image_missing" if ctrl.source else "canvas.image_empty"
+                ctrl.placeholder = t(key, source=ctrl.source)
 
         # Design-time empty placeholders so empty Row/Column/Card/Panel are always visible & droppable
         if not schema.root.children:
@@ -669,6 +684,13 @@ class SmartDesignCanvas(QScrollArea):
         self._surface.overlay.raise_()
         self._update_selection_overlay()
         self._schedule_overlay_sync()
+
+    def _show_window_icon(self) -> None:
+        path = resolve_project_file(self.document.schema.icon, self.document.project_dir)
+        icon = QIcon(str(path)) if path is not None else QIcon()
+        pixmap = icon.pixmap(QSize(16, 16), self.devicePixelRatioF())
+        self._lbl_window_icon.setPixmap(pixmap)
+        self._lbl_window_icon.setVisible(not pixmap.isNull())
 
     def _decorate_empty_containers(self, node: WidgetNode) -> None:
         for child in node.children:

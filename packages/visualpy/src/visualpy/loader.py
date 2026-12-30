@@ -6,10 +6,13 @@ import inspect
 import sys
 import warnings
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtWidgets import QApplication, QMainWindow, QStyle
 
 from visualpy.controls import (
     Button,
@@ -19,7 +22,9 @@ from visualpy.controls import (
     ComboBox,
     Container,
     Control,
+    DatePicker,
     DialogButtons,
+    Image,
     Label,
     ListBox,
     NumberBox,
@@ -30,6 +35,7 @@ from visualpy.controls import (
     Spacer,
     Table,
     Tabs,
+    TextArea,
     TextBox,
     alert,
     ask_text,
@@ -38,6 +44,9 @@ from visualpy.controls import (
     pick_open_file,
     pick_save_file,
 )
+from visualpy.controls.inputs import parse_date
+from visualpy.controls.media import is_readable_image, resolve_resource
+from visualpy.fileio import resolve_project_file
 from visualpy.project import get_runtime_base_dir
 from visualpy.schema import CONTROL_CATALOG, FormSchema, WidgetNode, is_valid_identifier
 from visualpy.theme import apply_app_theme
@@ -79,16 +88,29 @@ def on_event(target: str) -> Callable[[F], F]:
     return decorator
 
 
+def _date_prop(node: WidgetNode, key: str) -> date | None:
+    """Read a date property; a typo in the form file must not prevent the window from opening."""
+    try:
+        return parse_date(node.props.get(key))
+    except ValueError:
+        warnings.warn(
+            f"'{node.id}.{key}': '{node.props.get(key)}' is not a YYYY-MM-DD date.", stacklevel=2
+        )
+        return None
+
+
 def build_control_tree(
     node: WidgetNode,
     registry: dict[str, Control] | None = None,
     *,
     placeholder_unknown: bool = False,
+    base_dir: Path | None = None,
 ) -> Control:
     """Instantiate a live Control hierarchy from a declarative WidgetNode tree.
 
     With `placeholder_unknown` (design time) unsupported types become a visible label
     instead of raising, so one missing plugin cannot blank the whole canvas.
+    `base_dir` is the project folder, from which relative image paths are resolved.
     """
     p = node.props
     t = node.type
@@ -133,6 +155,31 @@ def build_control_tree(
             password=bool(p.get("password", False)),
             read_only=bool(p.get("read_only", False)),
             control_id=node.id,
+        )
+    elif t == "TextArea":
+        ctrl = TextArea(
+            text=str(p.get("text", "")),
+            placeholder=str(p.get("placeholder", "")),
+            read_only=bool(p.get("read_only", False)),
+            word_wrap=bool(p.get("word_wrap", True)),
+            control_id=node.id,
+        )
+    elif t == "DatePicker":
+        ctrl = DatePicker(
+            value=_date_prop(node, "value"),
+            min_date=_date_prop(node, "min_date"),
+            max_date=_date_prop(node, "max_date"),
+            format=str(p.get("format", "")),
+            control_id=node.id,
+        )
+    elif t == "Image":
+        ctrl = Image(
+            source=str(p.get("source", "")),
+            fit=str(p.get("fit", "contain")),
+            control_id=node.id,
+            base_dir=base_dir,
+            warn_if_missing=not placeholder_unknown,
+            project_only=True,
         )
     elif t == "NumberBox":
         ctrl = NumberBox(
@@ -205,7 +252,10 @@ def build_control_tree(
     if isinstance(ctrl, Tabs):
         for child_node in node.children:
             child_ctrl = build_control_tree(
-                child_node, registry=registry, placeholder_unknown=placeholder_unknown
+                child_node,
+                registry=registry,
+                placeholder_unknown=placeholder_unknown,
+                base_dir=base_dir,
             )
             if isinstance(child_ctrl, Container):
                 tab_title = str(child_node.props.get("title", "Tab"))
@@ -213,7 +263,10 @@ def build_control_tree(
     elif isinstance(ctrl, Container):
         for child_node in node.children:
             child_ctrl = build_control_tree(
-                child_node, registry=registry, placeholder_unknown=placeholder_unknown
+                child_node,
+                registry=registry,
+                placeholder_unknown=placeholder_unknown,
+                base_dir=base_dir,
             )
             ctrl.add(child_ctrl)
 
@@ -252,6 +305,9 @@ class Window:
     ) -> None:
         self._qt_window = QMainWindow()
         self._controls: dict[str, Control] = {}
+        self._icon = ""
+        self._free_size_limits: tuple[QSize, QSize] | None = None
+        self._start_position: tuple[str, int, int] = ("default", 0, 0)
         self._base_dir = self._resolve_subclass_dir()
         self.root: Container = Column(control_id="root", padding=16, spacing=12)
 
@@ -279,11 +335,28 @@ class Window:
 
     def _apply_schema(self, schema: FormSchema) -> None:
         self._qt_window.setWindowTitle(schema.title)
-        self._qt_window.resize(schema.width, schema.height)
-        root_ctrl = build_control_tree(schema.root, registry=self._controls)
+        root_ctrl = build_control_tree(
+            schema.root, registry=self._controls, base_dir=self._base_dir
+        )
         if isinstance(root_ctrl, Container):
             self.root = root_ctrl
         self._qt_window.setCentralWidget(root_ctrl.qt_widget)
+        if schema.min_width > 0:
+            self._qt_window.setMinimumWidth(schema.min_width)
+        if schema.min_height > 0:
+            self._qt_window.setMinimumHeight(schema.min_height)
+        self._qt_window.resize(schema.width, schema.height)
+        self.resizable = schema.resizable
+        if schema.icon:
+            icon_path = resolve_project_file(schema.icon, self._base_dir)
+            if icon_path is None:
+                warnings.warn(
+                    f"Window icon: '{schema.icon}' is outside the project folder.", stacklevel=3
+                )
+            else:
+                self.icon = icon_path
+                self._icon = schema.icon
+        self._start_position = (schema.start_position, schema.start_x, schema.start_y)
 
         for ctrl_id, ctrl in self._controls.items():
             self._expose_control(ctrl_id, ctrl)
@@ -373,6 +446,62 @@ class Window:
     def title(self, value: str) -> None:
         self._qt_window.setWindowTitle(str(value))
 
+    @property
+    def icon(self) -> str:
+        """Icon file of the window; a relative path starts from the project folder."""
+        return self._icon
+
+    @icon.setter
+    def icon(self, value: str | Path) -> None:
+        self._icon = str(value or "")
+        if not self._icon:
+            self._qt_window.setWindowIcon(QIcon())
+            return
+        path = resolve_resource(self._icon, self._base_dir)
+        if is_readable_image(path):
+            self._qt_window.setWindowIcon(QIcon(str(path)))
+        else:
+            warnings.warn(f"Window icon: cannot load '{path}'.", stacklevel=2)
+
+    @property
+    def resizable(self) -> bool:
+        return self._free_size_limits is None
+
+    @resizable.setter
+    def resizable(self, value: bool) -> None:
+        win = self._qt_window
+        if bool(value) == self.resizable:
+            return
+        if value:
+            assert self._free_size_limits is not None
+            minimum, maximum = self._free_size_limits
+            self._free_size_limits = None
+            win.setMinimumSize(minimum)
+            win.setMaximumSize(maximum)
+        else:
+            self._free_size_limits = (win.minimumSize(), win.maximumSize())
+            win.setFixedSize(win.size())
+
+    def _apply_start_position(self) -> None:
+        """Place the window before it is first shown, always inside a connected screen."""
+        mode, x, y = self._start_position
+        self._start_position = ("default", 0, 0)
+        win = self._qt_window
+        # WA_Moved: the application already chose a position, for example in on_load
+        if mode not in ("center", "custom") or win.testAttribute(Qt.WidgetAttribute.WA_Moved):
+            return
+        screen = QGuiApplication.primaryScreen()
+        if mode == "custom":
+            screen = QGuiApplication.screenAt(QPoint(x, y)) or screen
+        area = screen.availableGeometry()
+        title_bar = win.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
+        frame = QRect(x, y, win.width(), win.height() + title_bar)
+        if mode == "center":
+            frame.moveCenter(area.center())
+        frame.moveLeft(max(area.left(), min(frame.left(), area.right() + 1 - frame.width())))
+        frame.moveTop(max(area.top(), min(frame.top(), area.bottom() + 1 - frame.height())))
+        win.move(frame.topLeft())
+
     def add(self, control: Control) -> Control:
         """Add a control in pure-Python mode, exposing and binding it and all its children."""
         self.root.add(control)
@@ -383,6 +512,8 @@ class Window:
                 pending.extend(current.children_controls)
             elif isinstance(current, Tabs):
                 pending.extend(current.pages)
+            elif isinstance(current, Image):
+                current.adopt_base_dir(self._base_dir)
             if current.id:
                 self._controls[current.id] = current
                 self._expose_control(current.id, current)
@@ -394,6 +525,7 @@ class Window:
         return (self._base_dir / "assets" / relative_path).resolve()
 
     def show(self) -> None:
+        self._apply_start_position()
         self._qt_window.show()
 
     def close(self) -> None:

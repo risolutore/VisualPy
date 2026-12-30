@@ -702,6 +702,7 @@ class StudioMainWindow(QMainWindow):
         return {button.Save: "save", button.Discard: "discard"}.get(answer, "cancel")
 
     def _confirm_leaving_project(self) -> bool:
+        self.inspector.commit_pending_edit()
         self.code_editor.sync()
         if not self.has_unsaved_changes():
             return True
@@ -768,6 +769,7 @@ class StudioMainWindow(QMainWindow):
         return None
 
     def action_save_project(self) -> bool:
+        self.inspector.commit_pending_edit()
         self.code_editor.sync()
         is_first_save = self.document.project is None
         if self.document.project is None:
@@ -807,6 +809,7 @@ class StudioMainWindow(QMainWindow):
 
     def action_run_app(self) -> None:
         self.console.clear()
+        self.inspector.commit_pending_edit()
         self.code_editor.sync()
         if self.document.project is not None:
             if not self.action_save_project():

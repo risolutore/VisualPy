@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date, datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, QLocale, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDateEdit,
     QDoubleSpinBox,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QSlider,
@@ -169,6 +172,160 @@ class TextBox(Control):
 
     def clear(self) -> None:
         self._edit.clear()
+
+
+class TextArea(Control):
+    """Multi-line plain text input."""
+
+    def __init__(
+        self,
+        text: str = "",
+        placeholder: str = "",
+        read_only: bool = False,
+        word_wrap: bool = True,
+        control_id: str = "",
+    ) -> None:
+        self._edit = QPlainTextEdit(text)
+        self._edit.setTabChangesFocus(True)
+        super().__init__(self._edit, control_id=control_id)
+        self.placeholder = placeholder
+        self.read_only = read_only
+        self.word_wrap = word_wrap
+        self._edit.textChanged.connect(lambda: self._emit("change"))
+
+    @property
+    def text(self) -> str:
+        return self._edit.toPlainText()
+
+    @text.setter
+    def text(self, value: object) -> None:
+        self._edit.setPlainText("" if value is None else str(value))
+
+    @property
+    def value(self) -> str:
+        return self.text
+
+    @value.setter
+    def value(self, val: object) -> None:
+        self.text = val
+
+    @property
+    def lines(self) -> list[str]:
+        """The text as a list of lines; empty when there is no text."""
+        return self.text.split("\n") if self.text else []
+
+    @property
+    def placeholder(self) -> str:
+        return self._edit.placeholderText()
+
+    @placeholder.setter
+    def placeholder(self, value: str) -> None:
+        self._edit.setPlaceholderText(str(value))
+
+    @property
+    def read_only(self) -> bool:
+        return self._edit.isReadOnly()
+
+    @read_only.setter
+    def read_only(self, value: bool) -> None:
+        self._edit.setReadOnly(bool(value))
+
+    @property
+    def word_wrap(self) -> bool:
+        return self._edit.lineWrapMode() != QPlainTextEdit.LineWrapMode.NoWrap
+
+    @word_wrap.setter
+    def word_wrap(self, value: bool) -> None:
+        mode = QPlainTextEdit.LineWrapMode
+        self._edit.setLineWrapMode(mode.WidgetWidth if value else mode.NoWrap)
+
+    def append(self, line: object) -> None:
+        """Add a line at the end and scroll to it."""
+        self._edit.appendPlainText(str(line))
+
+    def clear(self) -> None:
+        self._edit.clear()
+
+
+def parse_date(value: date | str | None) -> date | None:
+    """Convert a date or an ISO `YYYY-MM-DD` text; empty values give None."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    return value if isinstance(value, date) else date.fromisoformat(str(value).strip())
+
+
+class DatePicker(Control):
+    """Date input with a drop-down calendar; `value` is a standard `datetime.date`."""
+
+    def __init__(
+        self,
+        value: date | str | None = None,
+        min_date: date | str | None = None,
+        max_date: date | str | None = None,
+        format: str = "",
+        control_id: str = "",
+    ) -> None:
+        self._edit = QDateEdit()
+        self._edit.setCalendarPopup(True)
+        super().__init__(self._edit, control_id=control_id)
+        self.format = format
+        self.min_date = min_date
+        self.max_date = max_date
+        self.value = value
+        self._edit.dateChanged.connect(lambda _d: self._emit("change"))
+
+    @property
+    def value(self) -> date:
+        return self._edit.date().toPython()
+
+    @value.setter
+    def value(self, val: date | str | None) -> None:
+        """Set the date (`datetime.date` or `YYYY-MM-DD`); None or empty means today."""
+        self._edit.setDate(self._to_qdate(parse_date(val) or date.today()))
+
+    @property
+    def min_date(self) -> date:
+        return self._edit.minimumDate().toPython()
+
+    @min_date.setter
+    def min_date(self, val: date | str | None) -> None:
+        limit = parse_date(val)
+        if limit is None:
+            self._edit.clearMinimumDate()
+        else:
+            self._edit.setMinimumDate(self._to_qdate(limit))
+
+    @property
+    def max_date(self) -> date:
+        return self._edit.maximumDate().toPython()
+
+    @max_date.setter
+    def max_date(self, val: date | str | None) -> None:
+        limit = parse_date(val)
+        if limit is None:
+            self._edit.clearMaximumDate()
+        else:
+            self._edit.setMaximumDate(self._to_qdate(limit))
+
+    @property
+    def format(self) -> str:
+        """Display format such as `dd/MM/yyyy`; empty restores the system format."""
+        return self._edit.displayFormat()
+
+    @format.setter
+    def format(self, value: str) -> None:
+        fmt = str(value or "")
+        if not fmt:
+            fmt = QLocale().dateFormat(QLocale.FormatType.ShortFormat)
+            if "yyyy" not in fmt:  # Two digits would make 1930 and 2030 look the same
+                fmt = fmt.replace("yy", "yyyy")
+        self._edit.setDisplayFormat(fmt)
+
+    @staticmethod
+    def _to_qdate(value: date) -> QDate:
+        return QDate(value.year, value.month, value.day)
 
 
 class NumberBox(Control):

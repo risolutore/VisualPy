@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 54 test su 54 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 83 test su 83 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -16,8 +16,11 @@ Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** import
 - [x] **D1. Editor di codice.** Deciso il 30/12/2026: si procede con Monaco dentro lo Studio PySide6. Dettagli nella [sezione 3](#3-valutazione-delleditor).
 - [x] **D2. Git.** Il repository è [risolutore/VisualPy](https://github.com/risolutore/VisualPy) (pubblico). La cartella locale ora è collegata.
 - [x] **D5. Pubblicazione.** Approvata il 30/12/2026: i rami `fix/codebase-audit` e `feat/monaco-editor` vanno su GitHub, ciascuno con la propria pull request.
+- [x] **D7. Pubblicazione a fine lavoro.** Approvata il 30/12/2026: ogni lavoro completato va su GitHub con la propria pull request, senza chiedere ogni volta. L'unione resta a Vincenzo.
 - [ ] **D3. Rinomina dei controlli.** Quando un controllo cambia nome, l'IDE deve aggiornare da solo il codice Python? Raccomandazione: sì, mostrando prima un'anteprima.
 - [ ] **D4. Plugin nelle app generate.** I controlli forniti dai plugin devono funzionare anche nell'eseguibile finale, o solo nell'IDE? Raccomandazione: anche nell'eseguibile.
+
+- [x] **D6. Proprietà della finestra e primi nuovi controlli.** Approvati il 30/12/2026: icona, dimensioni minime, ridimensionabile, posizione iniziale; area di testo, immagine e data. Gli altri componenti chiesti sono in [4.4](#44-fase-3-rad-completo) e restano da approvare.
 
 ## 2. Correzioni completate (30 dicembre 2026)
 
@@ -50,6 +53,7 @@ I comportamenti principali sono coperti da `tests/test_regressions.py`; non ogni
 - [x] Tab e Shift+Tab indentano e deindentano la selezione; prima Tab la cancellava.
 - [x] I colori del form sul canvas non dipendono più dal tema dello Studio: con lo Studio scuro le etichette erano illeggibili e l'anteprima scura non aveva effetto sui controlli.
 - [x] I campi dell'Ispettore si restringono con il pannello invece di essere tagliati (segnalato da Vincenzo). Il valore completo dei menu a tendina è nel suggerimento al passaggio del mouse.
+- [x] I campi numerici dell'Ispettore mostrano le frecce su e giù, con tema scuro e chiaro (segnalato da Vincenzo).
 
 ### Esecuzione, compilazione, plugin, AI
 - [x] Accenti e simboli sono corretti nella console anche su Windows.
@@ -109,6 +113,8 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P1** Conservare i commenti di `visualpy.toml` anche quando un valore cambia.
 - [ ] **P1** Chiavi AI nel portachiavi del sistema; oggi sono in chiaro su disco.
 - [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli.
+- [x] **P1** Immagini e icona indicate in un form, e cartella `assets_dir`, devono stare dentro il progetto: aprire un progetto altrui non può più leggere file esterni o contattare percorsi di rete. Dal codice Python si può usare qualsiasi file.
+- [ ] **P1** Stesso controllo per `entry_script` e `main_form` in `visualpy.toml`.
 - [ ] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile.
 - [ ] **P2** Verificare i modelli predefiniti di Gemini e OpenAI.
 
@@ -124,7 +130,23 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P1** Più finestre per progetto, finestre di dialogo e menu.
 - [ ] **P1** Debugger con punti di interruzione.
 - [ ] **P1** Controlli dei plugin anche nelle app generate (dipende da D4).
-- [ ] **P2** Altri controlli: immagine, data, albero, area di testo; collegamento a dati.
+- [x] **P1** Proprietà della finestra: icona, dimensioni minime, ridimensionabile, posizione iniziale (sistema, centro, X/Y). Da codice: `self.icon`, `self.resizable`.
+- [x] **P1** Nuovi controlli `TextArea` (area di testo), `Image` (immagine) e `DatePicker` (data).
+- [x] **P2** Nomi delle proprietà dei controlli tradotti nell'Ispettore; prima erano solo in inglese.
+- [ ] **P2** Altre proprietà della finestra: avvio a schermo intero o massimizzata, sempre in primo piano, pulsanti riduci e ingrandisci, dimensioni massime.
+
+**Componenti richiesti da Vincenzo (30/12/2026), da aggiungere un po' alla volta**
+
+| Componente | Oggi | Manca |
+|---|---|---|
+| Pannelli e contenitori | `Panel`, `Column`, `Row`, `Card`, `Tabs` | [ ] Area scorrevole, divisore ridimensionabile, sezione richiudibile |
+| Messaggi | Da codice: `self.alert`, `self.confirm`, `self.ask_text` | [ ] Avviso ed errore con icona propria, pulsanti personalizzati |
+| Scelta di file | Da codice: `self.pick_open_file`, `self.pick_save_file`, `self.pick_folder` | [ ] Controllo da trascinare con campo e pulsante "Sfoglia"; scelta di più file |
+| Scelta del colore | Niente | [ ] Finestra `self.pick_color` e controllo da trascinare |
+| Immagini | `Image` | [ ] Galleria, GIF animate, ritaglio e rotazione |
+| Database | Niente | [ ] Connessione (si può partire da SQLite, già incluso in Python), tabella collegata ai dati, navigazione dei record. Serve prima una proposta di progetto |
+| Altro | Niente | [ ] Albero, menu, barra degli strumenti, barra di stato, ora, scelta esclusiva, grafici |
+
 - [ ] **P2** Copia, incolla e selezione multipla nel designer.
 - [ ] **P2** Editor dedicato per liste e tabelle: oggi un valore non può contenere virgole.
 
@@ -163,3 +185,6 @@ uv run ruff check .
 | 30/12/2026 | Colori del form sul canvas indipendenti dal tema dello Studio | 44 test superati, schermate confrontate con Studio chiaro e scuro |
 | 30/12/2026 | Collegamento a GitHub, prototipo di Monaco con ritorno automatico all'editor classico, opzione `--editor` | 50 test superati, Ruff pulito, misure e schermata prese dallo Studio reale su Windows |
 | 30/12/2026 | Campi dell'Ispettore adattabili alla larghezza; Monaco portato su `main` (la PR 2 era stata unita al ramo delle correzioni) | 54 test superati; il nuovo test fallisce senza la correzione |
+| 30/12/2026 | Proprietà della finestra (icona, dimensioni minime, ridimensionabile, posizione iniziale); controlli `TextArea`, `Image`, `DatePicker`; etichette delle proprietà tradotte; il campo in modifica viene applicato anche con F5 e Ctrl+S; roadmap dei componenti richiesti | 73 test superati, Ruff pulito, schermate dello Studio, finestra reale provata su Windows (centratura e blocco del ridimensionamento). Non provati: Linux, macOS, eseguibile compilato |
+| 30/12/2026 | Percorsi di immagini, icona e `assets_dir` limitati alla cartella del progetto, dopo una revisione di sicurezza automatica | 81 test superati, Ruff pulito |
+| 30/12/2026 | Frecce visibili nei campi numerici dell'Ispettore | 83 test superati; il nuovo test fallisce senza la correzione |
