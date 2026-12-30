@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 86 test su 86 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. App impacchettata e compilazione Nuitka provate su Windows. Linux e macOS non sono ancora stati provati.
+**Stato:** 87 test su 87 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. App impacchettata e compilazione Nuitka provate su Windows. Linux e macOS non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -114,7 +114,7 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P1** Rilevare i file modificati da un altro programma prima di sovrascriverli.
 - [ ] **P1** Conservare i commenti di `visualpy.toml` anche quando un valore cambia.
 - [ ] **P1** Chiavi AI nel portachiavi del sistema; oggi sono in chiaro su disco.
-- [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli.
+- [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli. Lo Studio installato non li carica più; resta da decidere per l'avvio dal codice sorgente.
 - [x] **P1** Immagini e icona indicate in un form, e cartella `assets_dir`, devono stare dentro il progetto: aprire un progetto altrui non può più leggere file esterni o contattare percorsi di rete. Dal codice Python si può usare qualsiasi file.
 - [ ] **P1** Stesso controllo per `entry_script` e `main_form` in `visualpy.toml`.
 - [x] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile (Windows): usano il Python incluso.
@@ -198,4 +198,4 @@ uv run ruff check .
 | 30/12/2026 | Proprietà della finestra (icona, dimensioni minime, ridimensionabile, posizione iniziale); controlli `TextArea`, `Image`, `DatePicker`; etichette delle proprietà tradotte; il campo in modifica viene applicato anche con F5 e Ctrl+S; roadmap dei componenti richiesti | 73 test superati, Ruff pulito, schermate dello Studio, finestra reale provata su Windows (centratura e blocco del ridimensionamento). Non provati: Linux, macOS, eseguibile compilato |
 | 30/12/2026 | Percorsi di immagini, icona e `assets_dir` limitati alla cartella del progetto, dopo una revisione di sicurezza automatica | 81 test superati, Ruff pulito |
 | 30/12/2026 | Frecce visibili nei campi numerici dell'Ispettore | 83 test superati; il nuovo test fallisce senza la correzione |
-| 30/12/2026 | Installer per Windows, icona dell'app, guide per installare l'app non firmata, avviso del download del compilatore | 86 test superati, Ruff pulito; app impacchettata aperta, esempio eseguito e compilato su Windows senza uv, Python o compilatore nel percorso |
+| 30/12/2026 | Installer per Windows, icona dell'app, guide per installare l'app non firmata, avviso del download del compilatore | 87 test superati, Ruff pulito; app impacchettata aperta, esempio eseguito e compilato su Windows senza uv, Python o compilatore nel percorso |

@@ -383,3 +383,22 @@ def test_compile_dialog_announces_the_first_compiler_download(qtbot, tmp_path, m
     qtbot.addWidget(dialog)
     assert t("nuitka.status.first_download") in dialog._lbl_status.text()
     assert dialog._btn_compile.isEnabled()
+
+
+def test_installed_studio_ignores_plugins_of_the_current_folder(tmp_path) -> None:
+    import subprocess
+    import sys
+
+    code = (
+        "from pathlib import Path; from visualpy_studio.plugins.manager import PluginManager;"
+        "print(Path.cwd() / 'plugins' in PluginManager()._search_dirs)"
+    )
+
+    def searches_current_folder(*options: str) -> str:
+        command = [sys.executable, *options, "-c", code]
+        return subprocess.run(
+            command, cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
+        ).stdout.strip()
+
+    assert searches_current_folder() == "True"
+    assert searches_current_folder("-P") == "False"

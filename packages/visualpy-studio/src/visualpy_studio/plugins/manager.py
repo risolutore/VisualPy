@@ -6,6 +6,7 @@ import importlib
 import importlib.metadata
 import importlib.util
 import json
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,10 +50,13 @@ class PluginManager(QObject):
         cfg_dir = default_user_config_dir()
         self._state_file = state_file or (cfg_dir / "plugins_state.json")
         default_dirs = [
-            Path.cwd() / "plugins",
             Path(__file__).resolve().parents[5] / "plugins",
             cfg_dir / "plugins",
         ]
+        # The installed Studio starts Python with -P: no code may come from the current folder,
+        # which can be any folder the user happened to be in
+        if not sys.flags.safe_path:
+            default_dirs.insert(0, Path.cwd() / "plugins")
         self._search_dirs = search_dirs if search_dirs is not None else default_dirs
         self._records: dict[str, LoadedPluginRecord] = {}
         self._context_factory: Callable[[str], StudioExtensionContext] | None = None
