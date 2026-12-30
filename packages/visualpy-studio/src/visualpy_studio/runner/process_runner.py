@@ -17,12 +17,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from visualpy_studio.editor.monaco.widget import variables_private_to_studio
 from visualpy_studio.i18n import i18n, t
 
 
 def python_process_environment() -> QProcessEnvironment:
     """Environment for child Python processes: unbuffered and UTF-8 also on Windows pipes."""
     env = QProcessEnvironment.systemEnvironment()
+    for name in variables_private_to_studio():
+        env.remove(name)
     env.insert("PYTHONUNBUFFERED", "1")
     env.insert("PYTHONIOENCODING", "utf-8")
     return env

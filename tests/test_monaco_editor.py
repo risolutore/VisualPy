@@ -13,6 +13,7 @@ from visualpy_studio.editor import MonacoCodeEditor, PythonCodeEditor, prepare_w
 from visualpy_studio.editor.monaco import widget as monaco_widget
 from visualpy_studio.models import FormDocument
 from visualpy_studio.plugins import PluginManager
+from visualpy_studio.runner.process_runner import python_process_environment
 from visualpy_studio.studio_window import StudioMainWindow
 
 pytestmark = pytest.mark.skipif(not prepare_web_engine(), reason="Qt WebEngine not available")
@@ -158,5 +159,18 @@ def test_chromium_sandbox_is_given_up_only_where_linux_forbids_it(
     # Set first, so that monkeypatch also restores what the function writes
     monkeypatch.setenv("QTWEBENGINE_DISABLE_SANDBOX", "")
     monkeypatch.delenv("QTWEBENGINE_DISABLE_SANDBOX")
+    monkeypatch.setattr(monaco_widget, "_sandbox_given_up", False)
     monaco_widget._adapt_sandbox_to_system()
     assert os.environ.get("QTWEBENGINE_DISABLE_SANDBOX") == expected
+    # The user's projects may open real web pages: they keep the sandbox
+    assert not python_process_environment().contains("QTWEBENGINE_DISABLE_SANDBOX")
+
+
+def test_projects_receive_the_sandbox_choice_made_by_the_user(monkeypatch, tmp_path) -> None:
+    setting = tmp_path / "restriction"
+    setting.write_text("1")
+    monkeypatch.setattr(monaco_widget, "_USERNS_RESTRICTION", setting)
+    monkeypatch.setattr(monaco_widget, "_sandbox_given_up", False)
+    monkeypatch.setenv("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    monaco_widget._adapt_sandbox_to_system()
+    assert python_process_environment().value("QTWEBENGINE_DISABLE_SANDBOX") == "1"

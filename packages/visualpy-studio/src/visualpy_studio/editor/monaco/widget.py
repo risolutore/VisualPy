@@ -41,7 +41,10 @@ _SYNC_TIMEOUT_MS = 1_000
 # Ubuntu 23.10 and later: "1" forbids Chromium's sandbox to programs without an AppArmor profile
 _USERNS_RESTRICTION = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 
+_NO_SANDBOX = "QTWEBENGINE_DISABLE_SANDBOX"
+
 _prepared = False
+_sandbox_given_up = False
 
 
 def _adapt_sandbox_to_system() -> None:
@@ -54,8 +57,15 @@ def _adapt_sandbox_to_system() -> None:
         restricted = _USERNS_RESTRICTION.read_text().strip() == "1"
     except OSError:
         return
-    if restricted:
-        os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    if restricted and _NO_SANDBOX not in os.environ:
+        global _sandbox_given_up
+        _sandbox_given_up = True
+        os.environ[_NO_SANDBOX] = "1"
+
+
+def variables_private_to_studio() -> tuple[str, ...]:
+    """Variables set for Monaco only: the user's projects may open real web pages."""
+    return (_NO_SANDBOX,) if _sandbox_given_up else ()
 
 
 def prepare_web_engine() -> bool:
