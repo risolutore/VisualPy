@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from visualpy.controls import Control, Image
-from visualpy.controls.media import resolve_resource
+from visualpy.fileio import resolve_project_file
 from visualpy.loader import build_control_tree
 from visualpy.schema import LayoutProps, WidgetNode
 from visualpy.theme import VARIANT_STYLESHEET, build_palette, is_system_dark
@@ -686,10 +686,8 @@ class SmartDesignCanvas(QScrollArea):
         self._schedule_overlay_sync()
 
     def _show_window_icon(self) -> None:
-        source = self.document.schema.icon
-        icon = QIcon()
-        if source:
-            icon = QIcon(str(resolve_resource(source, self.document.project_dir)))
+        path = resolve_project_file(self.document.schema.icon, self.document.project_dir)
+        icon = QIcon(str(path)) if path is not None else QIcon()
         pixmap = icon.pixmap(QSize(16, 16), self.devicePixelRatioF())
         self._lbl_window_icon.setPixmap(pixmap)
         self._lbl_window_icon.setVisible(not pixmap.isNull())

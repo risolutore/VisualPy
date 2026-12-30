@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from visualpy.fileio import atomic_write_text
+from visualpy.fileio import atomic_write_text, is_project_relative
 
 
 def get_runtime_base_dir(anchor_file: str | Path | None = None) -> Path:
@@ -117,6 +117,9 @@ class VisualPyProject:
         raw = tomllib.loads(manifest.read_text(encoding="utf-8"))
         proj = raw.get("project", {})
         build = raw.get("build", {})
+        assets_dir = str(proj.get("assets_dir", "assets"))
+        if not is_project_relative(assets_dir):
+            raise ValueError(f"assets_dir must be inside the project folder: '{assets_dir}'")
         return cls(
             name=str(proj.get("name", "MyVisualPyApp")),
             version=str(proj.get("version", "0.1.0")),
@@ -124,7 +127,7 @@ class VisualPyProject:
             entry_script=str(proj.get("entry_script", "main.py")),
             main_form=str(proj.get("main_form", "main_window.vpy.json")),
             window_class=str(proj.get("window_class", "MainWindow")),
-            assets_dir=str(proj.get("assets_dir", "assets")),
+            assets_dir=assets_dir,
             icon=str(build.get("icon", "")),
             windowed=bool(build.get("windowed", True)),
             extra_packages=[str(p) for p in build.get("extra_packages", [])],

@@ -46,6 +46,7 @@ from visualpy.controls import (
 )
 from visualpy.controls.inputs import parse_date
 from visualpy.controls.media import is_readable_image, resolve_resource
+from visualpy.fileio import resolve_project_file
 from visualpy.project import get_runtime_base_dir
 from visualpy.schema import CONTROL_CATALOG, FormSchema, WidgetNode, is_valid_identifier
 from visualpy.theme import apply_app_theme
@@ -178,6 +179,7 @@ def build_control_tree(
             control_id=node.id,
             base_dir=base_dir,
             warn_if_missing=not placeholder_unknown,
+            project_only=True,
         )
     elif t == "NumberBox":
         ctrl = NumberBox(
@@ -346,7 +348,14 @@ class Window:
         self._qt_window.resize(schema.width, schema.height)
         self.resizable = schema.resizable
         if schema.icon:
-            self.icon = schema.icon
+            icon_path = resolve_project_file(schema.icon, self._base_dir)
+            if icon_path is None:
+                warnings.warn(
+                    f"Window icon: '{schema.icon}' is outside the project folder.", stacklevel=3
+                )
+            else:
+                self.icon = icon_path
+                self._icon = schema.icon
         self._start_position = (schema.start_position, schema.start_x, schema.start_y)
 
         for ctrl_id, ctrl in self._controls.items():

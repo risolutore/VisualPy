@@ -156,6 +156,8 @@ class FormDocument(QObject):
             raise ValueError("The project has no folder yet")
         source = file_path.resolve()
         assets = self.project.assets_path.resolve()
+        if not assets.is_relative_to(self.project.project_dir.resolve()):
+            raise ValueError(f"The assets folder is outside the project: {assets}")
         target = source
         if not source.is_relative_to(assets):
             assets.mkdir(parents=True, exist_ok=True)

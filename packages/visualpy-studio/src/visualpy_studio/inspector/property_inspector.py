@@ -434,7 +434,7 @@ class PropertyAndEventInspector(QWidget):
                 return
             try:
                 commit(self._doc.import_asset(Path(chosen)))
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, t("inspector.title"), str(exc))
 
         browse.clicked.connect(_browse)

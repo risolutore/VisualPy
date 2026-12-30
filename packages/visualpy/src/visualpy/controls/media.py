@@ -18,12 +18,13 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from visualpy.controls.base import Control
+from visualpy.fileio import resolve_project_file
 
 IMAGE_FITS = ("contain", "cover", "stretch", "none")
 
 
 def resolve_resource(source: str | Path, base_dir: Path | None) -> Path:
-    """Locate a file named by a form: relative paths start from the project folder."""
+    """Locate a file chosen by application code; forms go through `resolve_project_file`."""
     path = Path(source)
     return path if path.is_absolute() or base_dir is None else base_dir / path
 
@@ -118,11 +119,13 @@ class Image(Control):
         control_id: str = "",
         base_dir: Path | None = None,
         warn_if_missing: bool = True,
+        project_only: bool = False,
     ) -> None:
         self._view = _ImageView()
         super().__init__(self._view, control_id=control_id)
         self._source = ""
         self._base_dir = base_dir
+        self._project_only = project_only  # Set for sources read from a form file
         self._view.on_click = lambda: self._emit("click")
         self.fit = fit
         self._source = str(source or "")
@@ -137,6 +140,7 @@ class Image(Control):
     @source.setter
     def source(self, value: str | Path) -> None:
         self._source = str(value or "")
+        self._project_only = False  # Application code may use any file
         self._load(warn=True)
 
     @property
@@ -172,11 +176,15 @@ class Image(Control):
     def _load(self, warn: bool) -> None:
         pixmap = QPixmap()
         if self._source:
-            path = resolve_resource(self._source, self._base_dir)
-            reader = QImageReader(str(path))
-            reader.setAutoTransform(True)  # Phone photos store their rotation in the metadata
-            if path.is_file():
+            path: Path | None
+            if self._project_only:
+                path = resolve_project_file(self._source, self._base_dir)
+            else:
+                path = resolve_resource(self._source, self._base_dir)
+            if path is not None and path.is_file():
+                reader = QImageReader(str(path))
+                reader.setAutoTransform(True)  # Phone photos store their rotation in metadata
                 pixmap = QPixmap.fromImage(reader.read())
             if pixmap.isNull() and warn:
-                warnings.warn(f"Image '{self.id}': cannot load '{path}'.", stacklevel=3)
+                warnings.warn(f"Image '{self.id}': cannot load '{self._source}'.", stacklevel=3)
         self._view.set_pixmap(pixmap)

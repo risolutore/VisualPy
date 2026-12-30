@@ -341,3 +341,50 @@ def test_every_catalog_property_is_translated() -> None:
         missing = {key for key in keys if f"prop.{key}" not in i18n._catalogs[language]}
         assert not missing, language
     assert set(i18n._catalogs["en"]) == set(i18n._catalogs["it"])
+
+
+# --- Projects received from someone else -------------------------------------------------------
+
+OUTSIDE = [r"\\server\share\a.png", "//server/share/a.png", "../secret.png", "C:/a.png", "/a.png"]
+
+
+@pytest.mark.parametrize("source", OUTSIDE)
+def test_forms_cannot_reach_files_outside_the_project(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    _picture(tmp_path / "secret.png")
+    base = tmp_path / "app"
+    base.mkdir()
+    touched: list[str] = []
+    real_is_file = Path.is_file
+    monkeypatch.setattr(
+        Path, "is_file", lambda self: touched.append(str(self)) or real_is_file(self)
+    )
+    doc = FormDocument()
+    doc.project = VisualPyProject(project_dir=base)
+    canvas = SmartDesignCanvas(doc)
+    qtbot.addWidget(canvas)
+    node_id = doc.add_control("Image")
+    doc.update_control_prop(node_id, "source", source)
+    doc.update_window_meta(icon=source)
+    canvas.rebuild_canvas()
+    assert not canvas._live_controls[node_id].is_loaded
+    assert canvas._lbl_window_icon.pixmap().isNull()
+    with pytest.warns(UserWarning):
+        win = _window(qtbot, doc.schema, base)
+    assert not win.img_1.is_loaded and win.icon == ""
+    assert not touched  # Refused before any access to the path
+    win.img_1.source = tmp_path / "secret.png"  # The application itself may use any file
+    assert win.img_1.is_loaded
+
+
+@pytest.mark.parametrize("folder", ["../out", "//server/share", "C:/out"])
+def test_assets_folder_must_stay_inside_the_project(tmp_path: Path, folder: str) -> None:
+    (tmp_path / "visualpy.toml").write_text(f'[project]\nassets_dir = "{folder}"\n', "utf-8")
+    with pytest.raises(ValueError, match="assets_dir"):
+        VisualPyProject.load(tmp_path)
+    doc = FormDocument()
+    doc.project = VisualPyProject(project_dir=tmp_path / "app", assets_dir="../out")
+    with pytest.raises(ValueError, match="outside"):
+        doc.import_asset(_picture(tmp_path / "a.png"))
+    assert not (tmp_path / "out").exists()

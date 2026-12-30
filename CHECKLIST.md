@@ -5,7 +5,7 @@
 > Le voci aperte sono proposte: si inizia a scrivere codice solo dopo l'approvazione di Vincenzo.
 
 **Ultimo aggiornamento:** 30 dicembre 2026
-**Stato:** 73 test su 73 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
+**Stato:** 81 test su 81 superati e `ruff check` pulito su Windows 11, Python 3.13, PySide6 6.12.1. Linux, macOS e compilazione Nuitka non sono ancora stati provati.
 
 Legenda: `[x]` fatto · `[ ]` da fare · **P0** blocca il resto · **P1** importante · **P2** miglioria
 
@@ -111,6 +111,8 @@ L'intelligenza del linguaggio (completamento, errori, vai a definizione) verrebb
 - [ ] **P1** Conservare i commenti di `visualpy.toml` anche quando un valore cambia.
 - [ ] **P1** Chiavi AI nel portachiavi del sistema; oggi sono in chiaro su disco.
 - [ ] **P1** Chiedere conferma prima di eseguire plugin trovati nella cartella corrente: oggi partono da soli.
+- [x] **P1** Immagini e icona indicate in un form, e cartella `assets_dir`, devono stare dentro il progetto: aprire un progetto altrui non può più leggere file esterni o contattare percorsi di rete. Dal codice Python si può usare qualsiasi file.
+- [ ] **P1** Stesso controllo per `entry_script` e `main_form` in `visualpy.toml`.
 - [ ] **P1** Avvio e compilazione quando lo Studio stesso è un eseguibile.
 - [ ] **P2** Verificare i modelli predefiniti di Gemini e OpenAI.
 
@@ -182,3 +184,4 @@ uv run ruff check .
 | 30/12/2026 | Collegamento a GitHub, prototipo di Monaco con ritorno automatico all'editor classico, opzione `--editor` | 50 test superati, Ruff pulito, misure e schermata prese dallo Studio reale su Windows |
 | 30/12/2026 | Campi dell'Ispettore adattabili alla larghezza; Monaco portato su `main` (la PR 2 era stata unita al ramo delle correzioni) | 54 test superati; il nuovo test fallisce senza la correzione |
 | 30/12/2026 | Proprietà della finestra (icona, dimensioni minime, ridimensionabile, posizione iniziale); controlli `TextArea`, `Image`, `DatePicker`; etichette delle proprietà tradotte; il campo in modifica viene applicato anche con F5 e Ctrl+S; roadmap dei componenti richiesti | 73 test superati, Ruff pulito, schermate dello Studio, finestra reale provata su Windows (centratura e blocco del ridimensionamento). Non provati: Linux, macOS, eseguibile compilato |
+| 30/12/2026 | Percorsi di immagini, icona e `assets_dir` limitati alla cartella del progetto, dopo una revisione di sicurezza automatica | 81 test superati, Ruff pulito |
